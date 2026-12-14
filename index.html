@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#1f3a8a">
+<link rel="icon" href="/icon-192.png">
+<title>Mapa de Goodnight Ranch</title>
+<meta name="claude:search" content="Mapa interactivo de la reserva Goodnight Ranch (Texas) de theHunter: Call of the Wild que lee la partida guardada del jugador. Muestra sobre un relieve en alta resolución, con zoom, dónde está cada manada a cada hora, sus zonas de comida, bebida y descanso, la última posición del jugador y una tabla de trofeos con los mejores machos y diamantes. Funciona como un companion o planificador de caza con need zones.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#efe8dc,#16130f);--panel:light-dark(#fffdf8,#221d17);--ink:light-dark(#231c14,#f1e9dc);--mute:light-dark(#6b5d4c,#b3a690);--line:light-dark(#d9cdb8,#3a3127);--blue:light-dark(#1f3a8a,#2b4aa8);--acc:#e8662a;--F:#e0a100;--D:#2a8bd6;--R:#9b6fd6;--gold:#ffd23f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Public Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Alfa Slab One",Georgia,serif;font-weight:400;line-height:1.05;margin:0}
+h2{font-size:clamp(24px,4vw,34px);margin-bottom:12px}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+button,.btn{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+button:focus-visible,select:focus-visible,input:focus-visible,.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+button.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.wrap{max-width:1440px;margin:0 auto;padding:0 16px}
+.mute,small{color:var(--mute)}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+header{background:var(--blue);color:#fff}
+header .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:end;justify-content:space-between;padding-block:16px}
+header h1{font-size:clamp(28px,5vw,44px)}
+header p{margin:4px 0 0;opacity:.85;font-size:15px}
+header nav{display:flex;gap:16px;flex-wrap:wrap}
+header nav a{color:#fff;font-weight:600}
+</style>
+<header><div class="wrap">
+  <div><h1>Goodnight Ranch</h1><p>Tus manadas, hora por hora · theHunter: Call of the Wild · Texas</p></div>
+  <nav><a href="#trofeos">Trofeos</a><a href="#horarios">Horarios</a><a href="#como">Cómo funciona</a></nav>
+</div></header>
+
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;padding-block:16px;align-items:start}
+@media(max-width:980px){.app{grid-template-columns:minmax(0,1fr)}}
+#vp{position:relative;width:100%;height:min(78vh,860px);min-height:420px;background:#0d0a07;border-radius:10px;overflow:hidden;touch-action:none;user-select:none;cursor:grab;border:1px solid var(--line)}
+#vp.grab{cursor:grabbing}#vp.add{cursor:crosshair}
+#world{position:absolute;left:0;top:0;width:1058px;height:939px;transform-origin:0 0}
+#world img,#world svg{position:absolute;inset:0;width:1058px;height:939px}
+#ov text{font:700 11px "Public Sans",sans-serif;paint-order:stroke;stroke:#000;stroke-width:3px;fill:#fff;pointer-events:none}
+.zb{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.zb button{width:44px;justify-content:center;padding:0;background:#fffdf8e6;color:#231c14;border-color:#0003;font-weight:700;font-size:20px}
+.legend{position:absolute;left:10px;bottom:10px;background:#000a;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;display:flex;gap:12px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.coord{position:absolute;right:10px;bottom:10px;background:#000b;color:#fff;border-radius:8px;padding:6px 10px;font:600 14px "Public Sans",sans-serif;font-variant-numeric:tabular-nums}
+.status{position:absolute;left:10px;top:10px;background:#000b;color:#fff;border-radius:8px;padding:6px 10px;font-size:14px;max-width:calc(100% - 80px)}
+</style>
+<style>
+#ovBar{display:none}
+body.ovm header,body.ovm section.band,body.ovm aside,body.ovm main>section>p{display:none!important}
+body.ovm .app{display:block;padding:0;max-width:none}
+body.ovm #vp{height:calc(100vh - 44px);min-height:0;border-radius:0;border:0}
+body.ovm #ovBar{display:flex;gap:8px;align-items:center;height:44px;padding:0 8px;background:#1f3a8a;color:#fff;app-region:drag;-webkit-app-region:drag}
+#ovBar>*{app-region:no-drag;-webkit-app-region:no-drag}
+#ovBar .t{app-region:drag;-webkit-app-region:drag;font:700 14px "Public Sans",sans-serif;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ovBar select{width:auto;min-height:32px;padding:2px 6px;font-size:14px;background:#fff;color:#231c14}
+#ovBar button{min-height:32px;padding:0 10px;font-size:14px;background:#fff;color:#231c14}
+#ovBar .clock{font-size:22px;color:#fff}
+body.ovm #detail{position:absolute;right:8px;bottom:8px;width:300px;max-height:45%;overflow:auto;z-index:5;font-size:13px;padding:10px}
+</style>
+<div id="ovBar"><span class="t">Goodnight Ranch · overlay</span></div>
+<main class="wrap app">
+  <section>
+    <div id="vp"><div id="world"><img id="relief" src="/relief.jpg" alt="Relieve de Goodnight Ranch" draggable="false"><img id="map" src="/map.jpg" alt="Mapa de Goodnight Ranch" draggable="false"><svg id="ov" viewBox="0 0 1058 939"></svg></div>
+      <div class="zb"><button type="button" id="zin" aria-label="Acercar">+</button><button type="button" id="zout" aria-label="Alejar">−</button><button type="button" id="zfit" aria-label="Ver toda la reserva" style="font-size:14px">⤢</button></div>
+      <div class="status" id="status">Cargando zonas…</div>
+      <div class="coord" id="coord" aria-live="off">X —, Z —</div>
+      <div class="legend"><span><i style="background:var(--F)"></i>Come</span><span><i style="background:var(--D)"></i>Bebe</span><span><i style="background:var(--R)"></i>Descansa</span><span><i style="background:#fff;outline:2px solid var(--gold)"></i>Tiene diamante</span><span>▲ Tú</span></div>
+    </div>
+    <p class="mute" style="font-size:14px;margin:8px 0 0">Rueda o pellizco para acercar, arrastra para moverte. Haz clic en una manada para ver su recorrido del día.</p>
+  </section>
+
+<style>
+aside{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card h3{margin:0 0 8px;font-size:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+select,input[type=text]{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.clock{font-family:"Alfa Slab One",serif;font-size:38px;line-height:1}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;color:#fff;font-weight:700;font-size:14px}
+.chk{display:flex;gap:8px;align-items:center;min-height:32px;font-size:15px}
+.chk input{width:18px;height:18px;accent-color:var(--blue)}
+#herds{max-height:360px;overflow:auto;margin:0 -4px;padding:0 4px}
+.herd{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;padding:8px 10px;margin-bottom:6px;min-height:52px}
+.herd.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+.herd b.n{font-family:"Alfa Slab One",serif;font-size:15px}
+.herd .sc{font-weight:700;text-align:right;line-height:1.2}
+.dia{color:#b8860b}
+.zt{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}.zt td{padding:5px 4px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}.zt td:nth-child(1),.zt td:nth-child(3){white-space:nowrap;font-size:13px}.zt tr.now td{font-weight:700;background:#e8662a18}.zt button{min-height:32px;padding:0 8px;font-size:13px}.ani{font-size:13px;margin:6px 0 0;padding-left:18px}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:12px;text-align:center}
+.drop.over{border-color:var(--acc);background:#e8662a14}
+.msg{font-size:14px;color:var(--acc);min-height:1em;margin:6px 0 0}
+code.path{display:block;font-size:12px;background:var(--bg);padding:6px 8px;border-radius:6px;overflow-wrap:anywhere;margin-top:6px}
+</style>
+  <aside>
+    <div class="card" id="appCard" hidden></div>
+    <div class="card" id="sessCard"></div>
+    <div class="card">
+      <h3>Tu partida</h3>
+      <div class="drop" id="drop">
+        <label class="btn" style="background:var(--acc);color:#fff;border-color:var(--acc)"><input type="file" id="file" multiple hidden>Cargar archivos de la partida</label>
+        <p class="mute" style="font-size:13px;margin:8px 0 0">Elige <b>animal_population_22</b> y, si quieres tu posición, también <b>playerinformation_adf</b>. Se leen en tu navegador y no se suben a ningún lado.</p>
+      </div>
+      <details style="margin-top:8px;font-size:14px"><summary>¿Dónde están?</summary>
+        <code class="path">Documentos\Avalanche Studios\COTW\Saves\&lt;tu Steam ID&gt;\</code>
+        <span class="mute">Si tus Documentos están en OneDrive, la carpeta está dentro de OneDrive\Documentos. Vuelve a cargarlos después de jugar para actualizar.</span></details>
+      <p class="msg" id="saveMsg"></p>
+    </div>
+
+    <div class="card">
+      <h3>Especie y hora</h3>
+      <select id="sp" aria-label="Especie"></select>
+      <div class="row" style="justify-content:space-between;margin-top:10px"><span class="clock" id="clock">08:00</span><span id="doing"></span></div>
+      <input type="range" id="hour" min="0" max="23.75" step="0.25" value="8" aria-label="Hora del juego">
+      <div class="row" style="margin-top:6px"><button type="button" id="live">⏱ Seguir la hora del juego</button><button type="button" id="play">▶ Pasar el día</button><button type="button" id="pipBtn">🗗 Overlay siempre encima</button></div>
+      <p class="mute" id="liveHint" style="font-size:13px;margin:6px 0 0">Pon la hora que ves en el juego y pulsa «Seguir la hora del juego»: el reloj avanza solo, a la velocidad del juego (1 hora del juego = 15 minutos reales). Si duermes, viajas o pausas, vuelve a ajustarla.</p>
+    </div>
+
+    <div class="card">
+      <h3>Capas</h3>
+      <label style="font-size:14px" class="mute" for="base">Fondo del mapa</label>
+      <select id="base" style="margin:4px 0 8px"><option value="relief">Relieve en alta resolución</option><option value="game">Mapa del juego (captura)</option><option value="mix">Relieve + mapa del juego</option></select>
+      <label class="chk"><input type="checkbox" id="lHerds" checked> Mis manadas a esta hora</label>
+      <label class="chk"><input type="checkbox" id="lAll"> Todas las zonas posibles de la especie</label>
+      <label class="chk"><input type="checkbox" id="lSpawn"> Áreas de aparición</label>
+      <label class="chk"><input type="checkbox" id="lMe" checked> Mi última posición</label>
+      <label class="chk"><input type="checkbox" id="lMarks" checked> Mis puntos</label>
+      <div class="row" style="margin-top:6px"><button type="button" id="addMode">Añadir punto</button><select id="markKind" style="width:auto;flex:1" aria-label="Tipo de punto"><option>Tienda</option><option>Trípode</option><option>Comedero</option><option>Nota</option></select></div>
+    </div>
+
+    <div class="card" id="detail" hidden></div>
+    <div class="card">
+      <h3>Coordenadas</h3>
+      <p class="mute" style="font-size:13px;margin:0 0 8px">Mismo sistema que el juego y GamesOMG. Pasa el cursor por el mapa para ver X y Z.</p>
+      <div class="row"><input type="text" id="gx" inputmode="numeric" placeholder="X" aria-label="Coordenada X" style="flex:1"><input type="text" id="gz" inputmode="numeric" placeholder="Z" aria-label="Coordenada Z" style="flex:1"><button type="button" id="goto">Ir</button></div>
+      <div class="row" style="margin-top:8px"><button type="button" id="measure">📏 Medir distancia</button><label class="chk"><input type="checkbox" id="lGrid"> Cuadrícula de 1 km</label></div>
+      <p class="msg" id="coordMsg"></p>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h3 style="margin:0">Manadas</h3><select id="sort" style="width:auto;min-height:36px;padding:4px 8px" aria-label="Ordenar"><option value="best">Mejor trofeo</option><option value="n">Más animales</option><option value="i">Número</option></select></div>
+      <p class="mute" id="herdHint" style="font-size:14px;margin:6px 0 8px">Carga tu partida para ver tus manadas.</p>
+      <div id="herds"></div>
+    </div>
+  </aside>
+</main>
+
+<style>
+section.band{padding-block:28px;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;background:var(--panel)}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-size:15px}
+th{font-size:13px;color:var(--mute);font-weight:700}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:4px;background:var(--line);position:relative;min-width:80px;margin-top:4px}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--acc)}
+.go{background:var(--acc);color:#fff;font-size:11px;padding:1px 6px;border-radius:4px;margin-left:4px;font-weight:700}
+</style>
+<section class="band" id="trofeos"><div class="wrap">
+  <h2>Tus mejores trofeos</h2>
+  <p class="mute" id="trophyHint" style="margin-top:-4px">Carga tu partida para ver el mejor macho de cada especie y cuántos diamantes tienes en la reserva.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Especie</th><th>Manadas</th><th>Animales</th><th>Mejor macho</th><th>Diamante desde</th><th>Diamantes</th></tr></thead><tbody id="tt"></tbody></table></div>
+  <p class="mute" style="font-size:14px">Los puntajes y pesos salen de tu partida. Los umbrales de diamante son los publicados por la comunidad. La partida no indica pelaje ni si un animal es Gran Uno, así que esos datos no aparecen.</p>
+</div></section>
+
+<section class="band" id="horarios"><div class="wrap">
+  <h2>Horario de cada especie</h2>
+  <p class="mute" style="margin-top:-4px">Cada barra es el día completo de la especie según las zonas que usan sus manadas.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Especie</th><th>Clase</th><th style="min-width:280px">00 · 06 · 12 · 18 · 24</th><th>Bebe</th><th>Calibre sugerido</th></tr></thead><tbody id="st"></tbody></table></div>
+</div></section>
+
+<section class="band" id="como"><div class="wrap">
+  <h2>Cómo funciona</h2>
+  <ul style="padding-left:20px;max-width:900px">
+    <li><b>Tu partida</b> guarda cada manada con sus animales (sexo, peso, puntaje), su área de aparición y la lista ordenada de zonas que recorre durante el día.</li>
+    <li><b>Los archivos del juego</b> traen la ubicación de cada área y de cada zona. Con eso el mapa muestra en qué zona está cada manada a la hora que elijas.</li>
+    <li><b>Tu posición</b> es la del último guardado: al dormir en una tienda, viajar o salir. Vuelve a cargar los archivos para actualizarla.</li>
+    <li>El <b>relieve</b> se genera con el mapa de alturas del propio juego (16 m por punto, suavizado), así que se ve nítido al acercarte. Los ríos se trazan uniendo las zonas de bebida: son aproximados y no incluyen todos los estanques.</li>
+    <li><b>Coordenadas:</b> X y Z son las del mundo del juego, las mismas que usa GamesOMG, así que puedes copiar un punto de allá y buscarlo aquí.</li>
+    <li>La posición sobre el mapa está calibrada con los lagos y ríos del mapa del juego, con unos pocos metros de error.</li>
+    <li>Herramienta no oficial, sin relación con Expansive Worlds ni con Avalanche Studios.</li>
+  </ul>
+</div></section>
+
+
+
+<script type="module" src="/src/app.js"></script>
+</body>
+</html>

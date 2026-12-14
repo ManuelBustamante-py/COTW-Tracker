@@ -1,0 +1,98 @@
+# COTW Tracker · Goodnight Ranch
+
+Mapa companion para **theHunter: Call of the Wild** (reserva Goodnight Ranch, Texas). Lee tu partida guardada y muestra **dónde está cada manada a cada hora**, con sus zonas para comer, beber y descansar, los trofeos de cada manada (incluidos los diamantes) y tu última posición. Funciona en el navegador, se puede instalar como app y permite **sesiones compartidas en vivo** para jugar en multijugador.
+
+> Herramienta no oficial, sin relación con Expansive Worlds ni Avalanche Studios.
+
+## Qué hace
+
+- **Manadas por hora:** cada manada aparece en la zona exacta que le toca a la hora elegida. Si haces clic en una, ves su ficha con las coordenadas de cada zona del día y sus animales.
+- **Trofeos:** muestra el mejor macho por especie, la distancia al diamante y cuántos diamantes hay en tu reserva.
+- **Lectura automática** (Chrome y Edge): conectas una vez tu carpeta de partidas y la app la revisa cada pocos segundos.
+- **Reloj del juego:** pones la hora que ves en el juego y avanza sola a la velocidad del juego (1 hora = 15 minutos reales).
+- **Overlay siempre encima** (Chrome y Edge): una ventana flotante con el mapa que queda encima del juego. El juego tiene que estar en modo ventana sin bordes.
+- **Coordenadas:** usa la misma X/Z que el juego y que GamesOMG. Trae «Ir a coordenadas», medición de distancias y cuadrícula de 1 km.
+- **Sesiones compartidas** (Supabase): el anfitrión comparte un link, y todos ven sus manadas, la misma hora, la posición de cada jugador y las marcas que hagan.
+- **App instalable (PWA):** desde Chrome o Edge, con «Instalar app» en la barra de direcciones.
+
+## Cómo se usa
+
+1. **Carga tu partida.** Pulsa «Conectar carpeta de partidas» y elige:
+   `Documentos\Avalanche Studios\COTW\Saves` (o `OneDrive\Documentos\...` si tus Documentos están en OneDrive).
+   Si prefieres cargarlos a mano, los archivos son `animal_population_22` (manadas de Goodnight Ranch) y `playerinformation_adf` (tu posición).
+2. **Elige la especie** y pon la hora del juego. Pulsa «⏱ Seguir la hora del juego» para que el reloj avance solo.
+3. **Revisa las manadas:** los puntos con anillo dorado tienen un diamante. Haz clic en uno para ver su ficha y su recorrido.
+
+**Cuándo se actualizan los datos:** el juego guarda tu posición a menudo, pero las manadas (`animal_population_22`) sobre todo al salir al menú. La app toma los cambios en cuanto el juego escribe los archivos.
+
+**En multijugador cuentan las manadas del anfitrión,** no las tuyas. Usa una sesión compartida o carga el archivo del anfitrión.
+
+## Desarrollo
+
+```bash
+npm install
+cp .env.example .env   # opcional, para las sesiones compartidas
+npm run dev            # http://localhost:5173
+npm run build          # genera dist/
+```
+
+Estructura:
+
+```
+index.html            interfaz y estilos
+src/app.js            punto de entrada
+src/main.js           mapa, manadas, reloj, trofeos y coordenadas
+src/adf.js            lector del formato ADF del motor Apex (partidas del juego)
+src/folder.js         lectura automática de la carpeta (File System Access API)
+src/pip.js            overlay siempre encima (Document Picture-in-Picture)
+src/session.js        sesiones compartidas (Supabase Realtime)
+public/data/zones.json  zonas y áreas de Goodnight Ranch extraídas del juego
+public/relief.jpg     relieve generado con el mapa de alturas del juego
+public/map.jpg        captura del mapa del juego
+tools/                scripts en Python para regenerar los datos
+```
+
+## Sesiones compartidas (Supabase)
+
+Las sesiones usan **Supabase Realtime** (broadcast y presence). **No necesitan tablas ni la contraseña de la base de datos.**
+
+1. En Supabase, abre tu proyecto y entra en **Project Settings → API**. Copia la **Project URL** y la **publishable key** (o `anon`).
+2. Ponlas en `.env` (local) y en las variables de entorno de Vercel:
+   ```
+   VITE_SUPABASE_URL=https://<tu-proyecto>.supabase.co
+   VITE_SUPABASE_ANON_KEY=sb_publishable_...
+   ```
+3. En **Realtime → Settings**, deja permitido el acceso a canales públicos (es la opción por defecto).
+
+La publishable key es pública: queda dentro de la página y no es un secreto. La contraseña de la base de datos **no se usa ni se debe subir** al repositorio.
+
+## Despliegue gratis en Vercel
+
+1. Importa el repositorio en [vercel.com](https://vercel.com) → **Add New → Project**.
+2. Framework: **Vite** (se detecta solo). Build: `npm run build`. Output: `dist`.
+3. Agrega las dos variables `VITE_SUPABASE_*` en **Settings → Environment Variables** y vuelve a desplegar.
+
+También sirve Netlify o Cloudflare Pages con la misma configuración.
+
+## Regenerar los datos tras un parche del juego
+
+```bash
+pip install numpy scipy pillow
+python tools/cotw_extract.py --game "C:/Program Files (x86)/Steam/steamapps/common/theHunterCotW" --out public
+```
+
+El script lee los paquetes del juego (`archives_win64/*.tab/.arc`) y genera `public/data/zones.json` (las áreas de aparición y las zonas de comida, bebida y descanso de cada especie, más los ríos aproximados) y `public/relief.jpg`. Se probó con el parche 9.4 y reproduce exactamente los datos incluidos. Agrega `--skip-relief` para generar solo las zonas.
+
+### Cómo funciona por dentro
+
+- La partida guarda cada manada con su área de aparición (`SpawnAreadId`), la lista ordenada de zonas que recorre en el día (`NeedZonePathGuids`) y sus animales (sexo, peso y puntaje).
+- Los archivos del juego (`settings/hp_settings/hp_ai_textures/spawn_maps/reserve_22_<especie>.bmp_datac`) traen la ubicación de cada área y de cada zona. Las 894 manadas y sus 6.306 zonas de la partida de prueba coinciden al 100 %.
+- El orden de las zonas sigue el horario de la especie desde las 00:00. Se comprobó con `found_need_zones_adf`, que guarda la hora y el tramo exactos de las zonas descubiertas.
+- Las coordenadas X/Z son las del mundo del juego. La posición sobre la imagen está calibrada con los lagos y ríos del mapa (margen de unos 70 m).
+
+### Limitaciones
+
+- **Pelaje y Gran Uno:** la partida no los indica, así que la app no los muestra.
+- **Hora del juego:** el juego no la guarda de forma fiable, por eso la pones tú.
+- **Atajos de teclado globales:** una página web no puede registrarlos. Para eso habría que empaquetar la app con Tauri o Electron.
+- **Otras reservas:** por ahora solo Goodnight Ranch. Las demás se pueden agregar con el mismo método (otro `reserve_N` y su calibración).

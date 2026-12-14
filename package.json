@@ -1,0 +1,18 @@
+{
+  "name": "cotw-tracker",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Mapa companion de theHunter: Call of the Wild (Goodnight Ranch): lee tu partida y muestra dónde está cada manada a cada hora.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}
