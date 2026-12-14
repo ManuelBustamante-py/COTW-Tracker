@@ -179,23 +179,27 @@ def main():
     m = re.fullmatch(r'[Ff](\d{1,2})', a.tecla)
     if not m or not 1 <= int(m.group(1)) <= 12: sys.exit('Usa una tecla F1..F12')
     vk = 0x6F + int(m.group(1))
-    if not user32.RegisterHotKey(None, 1, 0x4000, vk):   # MOD_NOREPEAT
-        sys.exit(f'No pude registrar {a.tecla}: otro programa la usa. Prueba con --tecla F9.')
     print(f'Marcador listo. Copia un punto en la app, abre el mapa del juego y pulsa {a.tecla.upper()}. Ctrl+C para salir.')
-    msg = wintypes.MSG()
+    # Se lee el estado de la tecla en vez de RegisterHotKey: con el juego en primer plano los atajos globales no llegan.
+    user32.GetAsyncKeyState.restype = ctypes.c_short
+    down = True                                            # no disparar si la tecla ya estaba pulsada al arrancar
     try:
-        while True:                                        # PeekMessage + pausa: así Ctrl+C funciona
-            if user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1) and msg.message == 0x0312:   # WM_HOTKEY
+        while True:
+            now = bool(user32.GetAsyncKeyState(vk) & 0x8000)
+            if now and not down:
+                winsound.Beep(1200, 60)
+                print(f'{a.tecla.upper()} detectada.')
                 t = parse_target(clipboard_text())
-                if not t: print('El portapapeles no tiene coordenadas (copia un punto en la app).'); winsound.Beep(400, 200); continue
-                try: place(t, a.boton, a.solo_mover)
-                except Exception as e: print('  Error:', e)
-            time.sleep(0.03)
+                if not t: print('  El portapapeles no tiene coordenadas (copia un punto en la app).'); winsound.Beep(400, 200)
+                else:
+                    try: place(t, a.boton, a.solo_mover)
+                    except Exception as e: print('  Error:', e)
+                while user32.GetAsyncKeyState(vk) & 0x8000: time.sleep(0.03)   # esperar a que se suelte
+                now = False
+            down = now
+            time.sleep(0.02)
     except KeyboardInterrupt:
         print('Cerrado.')
-    finally:
-        user32.UnregisterHotKey(None, 1)
-
 
 if __name__ == '__main__':
     main()
