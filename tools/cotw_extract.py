@@ -140,8 +140,28 @@ def to_img(x, z):
     return CAL['ox'] + (x - CAL['x0']) * CAL['sx'], CAL['oz'] + (z - CAL['z0']) * CAL['sz']
 
 
+B36 = '0123456789abcdefghijklmnopqrstuvwxyz'
+
+
+def area_shape(a, W, grid):
+    """Casillas del área (32 m) en formato compacto: columna y fila mínimas + pares base 36 (dc, df).
+    Verifica que la grilla calce exactamente con la caja (Aabb) del área."""
+    tiles = a['Tiles']
+    cols = [t % W for t in tiles]; rows = [t // W for t in tiles]
+    c0, r0 = min(cols), min(rows)
+    mn, mx = a['AabbMin'], a['AabbMax']
+    g = grid.setdefault('g', {'n': W, 's': (mx[0] - mn[0]) / (max(cols) - c0 + 1), 'x0': mn[0] - c0 * (mx[0] - mn[0]) / (max(cols) - c0 + 1)})
+    g.setdefault('z0', mn[2] - r0 * g['s'])
+    ok = (abs(g['x0'] + c0 * g['s'] - mn[0]) < 0.5 and abs(g['x0'] + (max(cols) + 1) * g['s'] - mx[0]) < 0.5
+          and abs(g['z0'] + r0 * g['s'] - mn[2]) < 0.5 and abs(g['z0'] + (max(rows) + 1) * g['s'] - mx[2]) < 0.5)
+    assert ok, ('la grilla no calza con el área', a['key'])
+    assert max(cols) - c0 < 36 and max(rows) - r0 < 36, ('área demasiado grande', a['key'])
+    return [c0, r0, ''.join(B36[c - c0] + B36[r - r0] for c, r in zip(cols, rows))]
+
+
 def build_zones(maps):
     out = {'cal': CAL, 'hash': {str(k): v for k, v in HASHES.items()}, 'sp': {}}
+    grid = {}
     for s, r in maps.items():
         d = {'slots': slots_for(s)}
         for li, (t, layer) in enumerate(zip('SFDR', r['Layers'])):
@@ -149,9 +169,11 @@ def build_zones(maps):
             for a in layer['Areas']:
                 mn, mx = a['AabbMin'], a['AabbMax']
                 cx, cz = round((mn[0] + mx[0]) / 2), round((mn[2] + mx[2]) / 2)
-                arr.append([a['key'] & 0xffffffff, cx, cz, a['Size']] if li else [a['key'], cx, cz, round(mx[0] - mn[0]), round(mx[2] - mn[2])])
+                arr.append([a['key'] & 0xffffffff, cx, cz, a['Size']] + area_shape(a, r['Width'], grid) if li else [a['key'], cx, cz, round(mx[0] - mn[0]), round(mx[2] - mn[2])])
             d[t] = arr
         out['sp'][s] = d
+    # forma de las zonas: casilla (c, f) → mundo x = x0 + c·s, z = z0 + f·s
+    out['grid'] = {k: round(v, 3) for k, v in grid['g'].items()}
     # ríos aproximados: árbol de expansión mínima sobre las zonas de bebida
     P = np.array(sorted({(z[1], z[2]) for v in out['sp'].values() for z in v['D']}), float)
     px = np.array([to_img(x, z) for x, z in P])

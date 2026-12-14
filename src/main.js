@@ -27,7 +27,7 @@ const hh=h=>{let m=Math.floor(h*60+1e-6)%1440;return String(Math.floor(m/60)).pa
 let pickCb=null,popBuf=null;
 let Z=null,save=null,player=null,gameHour=null,sel=null,playing=null;
 const K='gnr-app-v2',KM='gnr-map-v1';
-let ui={sp:'scimitar_horned_oryx',h:21.5,lHerds:1,lAll:0,lSpawn:0,lMe:1,lMarks:1,lGrid:0,sort:'best',base:'relief'};
+let ui={sp:'scimitar_horned_oryx',h:21.5,lHerds:1,lAll:0,lSpawn:0,lMe:1,lMarks:1,lGrid:0,lNext:1,sort:'best',base:'relief'};
 try{Object.assign(ui,JSON.parse(localStorage.getItem(K)||'{}'))}catch(e){}
 let marks={m:[]};try{marks=Object.assign(marks,JSON.parse(localStorage.getItem(KM)||'{}'))}catch(e){}
 const saveUi=()=>{try{localStorage.setItem(K,JSON.stringify(ui))}catch(e){}};
@@ -68,7 +68,21 @@ const toWorld=(u,v)=>[Z.cal.x0+(u-Z.cal.ox)/Z.cal.sx,Z.cal.z0+(v-Z.cal.oz)/Z.cal
 const fmtXZ=(x,z)=>`X ${Math.round(x)}, Z ${Math.round(z)}`;
 let gotoPin=null,meas=null,measMode=false;
 let idx={};
-function zoneIndex(sp){if(idx[sp])return idx[sp];const m=new Map();for(const t of'FDR')for(const a of Z.sp[sp][t])m.set(a[0],{t,x:a[1],z:a[2]});return idx[sp]=m}
+function zoneIndex(sp){if(idx[sp])return idx[sp];const m=new Map();for(const t of'FDR')for(const a of Z.sp[sp][t])m.set(a[0],{t,x:a[1],z:a[2],a});return idx[sp]=m}
+// forma real de una zona: casillas de 32 m (zones.json → grid y a[4..6]); se guarda en caché por zona
+const shapes=new WeakMap();
+function zoneShape(z){const a=z.a,g=Z.grid;if(!g||!a||a.length<7)return null;let o=shapes.get(a);if(o)return o;
+  const T=[],has=new Set();for(let i=0;i<a[6].length;i+=2){const c=a[4]+parseInt(a[6][i],36),f=a[5]+parseInt(a[6][i+1],36);T.push([c,f]);has.add(c*4096+f)}
+  const P=(c,f)=>toImg(g.x0+c*g.s,g.z0+f*g.s).map(v=>v.toFixed(1)).join(' ');let fill='',edge='';
+  for(const[c,f]of T){fill+=`M${P(c,f)}L${P(c+1,f)}L${P(c+1,f+1)}L${P(c,f+1)}Z`;
+    if(!has.has(c*4096+f-1))edge+=`M${P(c,f)}L${P(c+1,f)}`;if(!has.has(c*4096+f+1))edge+=`M${P(c,f+1)}L${P(c+1,f+1)}`;
+    if(!has.has((c-1)*4096+f))edge+=`M${P(c,f)}L${P(c,f+1)}`;if(!has.has((c+1)*4096+f))edge+=`M${P(c+1,f)}L${P(c+1,f+1)}`}
+  o={fill,edge};shapes.set(a,o);return o}
+// dibuja el área de una zona: relleno suave y borde (punteado si es la siguiente)
+function areaSvg(z,r,op,dash){const sh=zoneShape(z);if(!sh)return'';const c=`var(--${z.t})`;
+  return`<path d="${sh.fill}" fill="${c}" fill-opacity="${op}" shape-rendering="crispEdges"/><path d="${sh.edge}" fill="none" stroke="${c}" stroke-width="${r(dash?1.6:2)}" stroke-linecap="square"${dash?` stroke-dasharray="${r(4)} ${r(3)}"`:''}/>`}
+const nextSlot=(sp,si)=>{const n=Z.sp[sp].slots.length;return si<0?-1:(si+1)%n};
+const realMin=gh=>{const m=Math.max(0,Math.round(gh*15));return m<60?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`};
 const slotAt=(sp,h)=>Z.sp[sp].slots.findIndex(s=>h>=s[1]&&h<s[2]);
 const centerOn=(ix,iy,k)=>{V.k=Math.max(V.k,k||2.5);V.x=vp.clientWidth/2-ix*V.k;V.y=vp.clientHeight/2-iy*V.k;apply()};
 
@@ -118,11 +132,17 @@ function draw(){
   const si=slotAt(sp,h),st=Z.sp[sp].slots[si];
   if(ui.lAll&&st){for(const a of Z.sp[sp][st[0]]){const[x,y]=toImg(a[1],a[2]);s+=`<circle cx="${x}" cy="${y}" r="${r(2.4)}" fill="var(--${st[0]})" opacity=".55"/>`}}
   const H=herdsOf(sp),zi=zoneIndex(sp);
+  if(sel!==null&&H[sel])for(const id of new Set(H[sel].g.NeedZonePathGuids)){const z=zi.get(id);if(z)s+=areaSvg(z,r,.18,false)}
   if(sel!==null&&H[sel]){const g=H[sel].g,pts=g.NeedZonePathGuids.map(id=>zi.get(id)).filter(Boolean).map(z=>toImg(z.x,z.z));
     s+=`<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#fff" stroke-width="${r(2)}" stroke-dasharray="6 4" opacity=".9"/>`;
     g.NeedZonePathGuids.forEach((id,j)=>{const z=zi.get(id);if(!z)return;const[x,y]=toImg(z.x,z.z),sl=Z.sp[sp].slots[j];s+=`<circle cx="${x}" cy="${y}" r="${r(6)}" fill="var(--${z.t})" stroke="#fff" stroke-width="${r(1.5)}"/><text x="${x+8/Math.sqrt(k)}" y="${y-6/Math.sqrt(k)}" style="font-size:${r(11)}px">${hh(sl[1])}</text>`})}
-  if(ui.lHerds&&st){const at=new Map();
+  if(ui.lHerds&&st){const at=new Map(),ni=nextSlot(sp,si);
     H.forEach(o=>{const id=o.g.NeedZonePathGuids[si];const z=zi.get(id);if(!z)return;const key=id;(at.get(key)||at.set(key,{z,list:[]}).get(key)).list.push(o)});
+    if(ui.lNext&&ni>=0){const nx=new Map();H.forEach(o=>{const id=o.g.NeedZonePathGuids[ni],cur=o.g.NeedZonePathGuids[si];if(id===cur)return;const z=zi.get(id),c=zi.get(cur);if(!z||!c)return;const e=nx.get(id)||{z,from:new Set()};e.from.add(cur);nx.set(id,e)});
+      s+=`<defs><marker id="nxa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#fff"/></marker></defs>`;
+      for(const{z,from}of nx.values()){s+=areaSvg(z,r,.1,true);const[x2,y2]=toImg(z.x,z.z);for(const f of from){const c=zi.get(f),[x1,y1]=toImg(c.x,c.z);s+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-opacity="${sel!==null?.3:.75}" stroke-width="${r(1.4)}" stroke-dasharray="${r(5)} ${r(4)}" marker-end="url(#nxa)"/>`}
+        s+=`<circle cx="${x2}" cy="${y2}" r="${r(3.5)}" fill="none" stroke="var(--${z.t})" stroke-width="${r(1.6)}"/>`}}
+    for(const{z}of at.values())s+=areaSvg(z,r,.38,false);
     for(const{z,list}of at.values()){const[x,y]=toImg(z.x,z.z);const best=list.reduce((b,o)=>(o.best&&(!b||o.best.Score>b.best.Score))?o:b,null);const dia=list.some(o=>o.dia);const isSel=list.some(o=>o.i===sel);
       const lab=best&&best.best?f1(best.best.Score):'';const target=(best||list[0]).i;
       s+=`<g data-h="${target}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${r(isSel?10:7.5)}" fill="var(--${z.t})" stroke="${dia?'var(--gold)':'#fff'}" stroke-width="${r(dia?3:1.5)}"/>${list.length>1?`<text x="${x}" y="${y+3.5/Math.sqrt(k)}" text-anchor="middle" style="font-size:${r(10)}px">${list.length}</text>`:''}</g>`;
@@ -138,7 +158,8 @@ function draw(){
 
 // ---- panels ----
 function renderClock(){if(sel!==null&&Z&&slotAt(ui.sp,ui.h)!==renderDetail.si)renderDetail();const sp=ui.sp,i=slotAt(sp,ui.h),sl=Z?Z.sp[sp].slots[i]:null;$('clock').textContent=hh(ui.h);$('hour').value=ui.h;
-  $('doing').innerHTML=sl?`<span class="pill" style="background:var(--${sl[0]})">${TN[sl[0]]}</span> <small>${hh(sl[1])}–${hh(sl[2])}</small>`:''}
+  const ns=sl?Z.sp[sp].slots[nextSlot(sp,i)]:null;const dl=$('detLeft');if(dl&&sl)dl.textContent=realMin(((sl[2]-ui.h)%24+24)%24);
+  $('doing').innerHTML=sl?`<span class="pill" style="background:var(--${sl[0]})">${TN[sl[0]]}</span> <small>${hh(sl[1])}–${hh(sl[2])}</small>${ns?`<br><small class="mute">Luego ${TN[ns[0]].toLowerCase()} · cambia en ${realMin(((sl[2]-ui.h)%24+24)%24)} reales</small>`:''}`:''}
 function renderDetail(){
   const box=$('detail');const H=herdsOf(ui.sp);const o=sel!==null?H[sel]:null;if(!o){box.hidden=true;return}
   const sp=ui.sp,zi=zoneIndex(sp),sl=Z.sp[sp].slots,si=slotAt(sp,ui.h);const cur=zi.get(o.g.NeedZonePathGuids[si]);
@@ -147,6 +168,8 @@ function renderDetail(){
   renderDetail.si=si;box.hidden=false;
   box.innerHTML=`<div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(SP[sp].n)} · manada #${o.i+1}</h3><button type="button" id="detClose" aria-label="Cerrar ficha">✕</button></div>
   ${cur?`<p style="margin:8px 0 0">Ahora (${hh(sl[si][1])}–${hh(sl[si][2])}) está en <b>${fmtXZ(cur.x,cur.z)}</b> <button type="button" data-copy="${Math.round(cur.x)} ${Math.round(cur.z)}">Copiar</button></p>`:''}
+  ${(()=>{const ni=nextSlot(sp,si);if(ni<0||!cur)return'';const nz=zi.get(o.g.NeedZonePathGuids[ni]),t=sl[ni];if(!nz)return'';const same=nz===cur;const d=Math.round(Math.hypot(nz.x-cur.x,nz.z-cur.z));
+    return`<p style="margin:6px 0 0">Luego (${hh(t[1])}–${hh(t[2])}, en <span id="detLeft">${realMin(((sl[si][2]-ui.h)%24+24)%24)}</span> reales) <span class="pill" style="background:var(--${t[0]});font-size:12px">${TN[t[0]]}</span> ${same?'en la misma zona':`en <b>${fmtXZ(nz.x,nz.z)}</b>, a ${d} m <button type="button" data-copy="${Math.round(nz.x)} ${Math.round(nz.z)}">Copiar</button>`}</p>`})()}
   <table class="zt">${rows}</table>
   <details style="margin-top:8px"><summary>${o.n} ${o.n===1?'animal':'animales'} (${o.m} ♂)</summary><ul class="ani">${an}</ul></details>`;
 }
@@ -171,7 +194,7 @@ function refresh(){renderClock();renderHerds();renderTrophies();draw();
 
 // ---- controls ----
 const bindChk=id=>{$(id).checked=!!ui[id];$(id).onchange=e=>{ui[id]=e.target.checked?1:0;saveUi();draw()}};
-['lHerds','lAll','lSpawn','lMe','lMarks','lGrid'].forEach(bindChk);
+['lHerds','lNext','lAll','lSpawn','lMe','lMarks','lGrid'].forEach(bindChk);
 const applyBase=()=>{$('base').value=ui.base;$('map').style.display=ui.base==='relief'?'none':'';$('map').style.opacity=ui.base==='mix'?'.5':'1';$('relief').style.display=ui.base==='game'?'none':''};
 $('base').onchange=e=>{ui.base=e.target.value;saveUi();applyBase();draw()};applyBase();
 $('sp').value=ui.sp;$('sp').onchange=e=>{ui.sp=e.target.value;sel=null;saveUi();refresh()};
