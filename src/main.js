@@ -39,14 +39,14 @@ $('sp').innerHTML=Object.entries(SP).sort((a,b)=>a[1].n.localeCompare(b[1].n)).m
 const vp=$('vp'),world=$('world'),ov=$('ov');
 const V={k:1,x:0,y:0};
 const apply=()=>{world.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.k})`;draw()};
-function fit(){const w=vp.clientWidth,h=vp.clientHeight;V.k=Math.min(w/1058,h/939);V.x=(w-1058*V.k)/2;V.y=(h-939*V.k)/2;apply()}
-function zoomAt(f,cx,cy){const k=Math.max(0.3,Math.min(12,V.k*f));f=k/V.k;V.x=cx-(cx-V.x)*f;V.y=cy-(cy-V.y)*f;V.k=k;apply()}
+function fit(){const w=vp.clientWidth,h=vp.clientHeight;if(!w||!h)return;V.k=Math.min(w/1058,h/939);V.x=(w-1058*V.k)/2;V.y=(h-939*V.k)/2;V.user=0;apply()}
+function zoomAt(f,cx,cy){V.user=1;const k=Math.max(0.3,Math.min(12,V.k*f));f=k/V.k;V.x=cx-(cx-V.x)*f;V.y=cy-(cy-V.y)*f;V.k=k;apply()}
 vp.addEventListener('wheel',e=>{e.preventDefault();const r=vp.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*0.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
 const ptrs=new Map();let pinch=null,moved=0,addMode=false;
 vp.addEventListener('pointerdown',e=>{if(e.button===2||e.target.closest('.zb,.ctx,.navb'))return;closeCtx();vp.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=0;vp.classList.add('grab');if(ptrs.size===2){const[a,b]=[...ptrs.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y)}}});
 vp.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
   if(ptrs.size===2&&pinch){const[a,b]=[...ptrs.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);const r=vp.getBoundingClientRect();zoomAt(d/pinch.d,(a.x+b.x)/2-r.left,(a.y+b.y)/2-r.top);pinch.d=d;moved+=10;return}
-  moved+=Math.abs(dx)+Math.abs(dy);V.x+=dx;V.y+=dy;world.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.k})`});
+  moved+=Math.abs(dx)+Math.abs(dy);if(moved>6)V.user=1;V.x+=dx;V.y+=dy;world.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.k})`});
 vp.addEventListener('pointermove',e=>{if(!Z)return;const r=vp.getBoundingClientRect();const[x,z]=toWorld((e.clientX-r.left-V.x)/V.k,(e.clientY-r.top-V.y)/V.k);let t=fmtXZ(x,z);if(measMode&&meas&&meas.length===1){const d=Math.hypot(x-meas[0][0],z-meas[0][1]);t+=` · ${Math.round(d)} m`}$('coord').textContent=t});
 vp.addEventListener('pointerup',e=>{if(e.button===2||e.target.closest('.ctx,.navb'))return;ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;vp.classList.remove('grab');
   if(moved<6&&!e.target.closest('.zb')){const r=vp.getBoundingClientRect();const ix=(e.clientX-r.left-V.x)/V.k,iy=(e.clientY-r.top-V.y)/V.k;
@@ -77,7 +77,11 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCtx()});
 $('zin').onclick=()=>zoomAt(1.5,vp.clientWidth/2,vp.clientHeight/2);
 $('zout').onclick=()=>zoomAt(1/1.5,vp.clientWidth/2,vp.clientHeight/2);
 $('zfit').onclick=fit;
-new ResizeObserver(()=>{if(!V.init){V.init=1;fit()}}).observe(vp);
+// si cambia el tamaño del mapa (ventana, fuentes, móvil girado, overlay): reencuadrar la reserva completa,
+// o, si el usuario ya movió o acercó el mapa, mantener el mismo punto en el centro
+let vpW=0,vpH=0;
+new ResizeObserver(()=>{const w=vp.clientWidth,h=vp.clientHeight;if(!w||!h||(w===vpW&&h===vpH))return;
+  if(!V.user||!vpW)fit();else{V.x+=(w-vpW)/2;V.y+=(h-vpH)/2;apply()}vpW=w;vpH=h}).observe(vp);
 
 const toImg=(x,z)=>[Z.cal.ox+(x-Z.cal.x0)*Z.cal.sx,Z.cal.oz+(z-Z.cal.z0)*Z.cal.sz];
 const toWorld=(u,v)=>[Z.cal.x0+(u-Z.cal.ox)/Z.cal.sx,Z.cal.z0+(v-Z.cal.oz)/Z.cal.sz];
@@ -120,7 +124,7 @@ function placeLabels(L,obs,q){const fs=11*q,boxes=obs.slice(),out=[];L.sort((a,b
   return out.join('')}
 const realMin=gh=>{const m=Math.max(0,Math.round(gh*15));return m<60?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`};
 const slotAt=(sp,h)=>Z.sp[sp].slots.findIndex(s=>h>=s[1]&&h<s[2]);
-const centerOn=(ix,iy,k)=>{V.k=Math.max(V.k,k||2.5);V.x=vp.clientWidth/2-ix*V.k;V.y=vp.clientHeight/2-iy*V.k;apply()};
+const centerOn=(ix,iy,k)=>{V.user=1;V.k=Math.max(V.k,k||2.5);V.x=vp.clientWidth/2-ix*V.k;V.y=vp.clientHeight/2-iy*V.k;apply()};
 
 // ---- save ----
 function herdsOf(sp){
