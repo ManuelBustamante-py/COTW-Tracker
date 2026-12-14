@@ -135,7 +135,8 @@ code.path{display:block;font-size:12px;background:var(--bg);padding:6px 8px;bord
       <select id="sp" aria-label="Especie"></select>
       <div class="row" style="justify-content:space-between;margin-top:10px"><span class="clock" id="clock">08:00</span><span id="doing"></span></div>
       <div id="gameClk" class="mute" style="font-size:13px;margin-top:4px" hidden><span id="gcTxt"></span> <button type="button" id="useGameClk">Usar esta hora</button></div>
-      <input type="range" id="hour" min="0" max="23.75" step="0.25" value="8" aria-label="Hora del juego">
+      <input type="range" id="hour" min="0" max="23.9833" step="0.016667" value="8" aria-label="Hora del juego">
+      <label class="row" style="font-size:14px;gap:6px;margin-top:4px">Hora exacta del juego: <input type="time" id="hourIn" step="60" style="width:auto;min-height:36px;padding:4px 8px" aria-label="Escribe la hora exacta del juego"></label>
       <div class="row" style="margin-top:6px"><button type="button" id="live">⏱ Seguir la hora del juego</button><button type="button" id="play">▶ Pasar el día</button><label class="row" style="font-size:14px;gap:6px">Llegan antes: <select id="adv" style="width:auto;min-height:36px;padding:4px 8px" title="Cuánto antes de la hora oficial llegan las manadas a su zona siguiente"><option value="0">a la hora</option><option value="0.5">30 min</option><option value="1">1 h</option><option value="1.5">1 h 30</option><option value="2">2 h</option></select></label><button type="button" id="pipBtn">🗗 Overlay siempre encima</button></div>
       <p class="mute" id="liveHint" style="font-size:13px;margin:6px 0 0">Pon la hora que ves en el juego y pulsa «Seguir la hora del juego»: el reloj avanza solo, a la velocidad del juego (1 hora del juego = 15 minutos reales). Si duermes, viajas o pausas, vuelve a ajustarla.</p>
     </div>

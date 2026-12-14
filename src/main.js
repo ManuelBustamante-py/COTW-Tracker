@@ -222,7 +222,7 @@ function updNav(){const b=$('navb');if(!b)return;if(!ui.nav){b.hidden=true;retur
 setInterval(updNav,5000);
 
 // ---- panels ----
-function renderClock(){const eh=effH(ui.h),adv=+ui.adv||0;if(sel!==null&&Z&&slotAt(ui.sp,eh)!==renderDetail.si)renderDetail();const sp=ui.sp,i=Z?slotAt(sp,eh):-1,sl=Z?Z.sp[sp].slots[i]:null;$('clock').textContent=hh(ui.h);$('hour').value=ui.h;
+function renderClock(){const eh=effH(ui.h),adv=+ui.adv||0;if(sel!==null&&Z&&slotAt(ui.sp,eh)!==renderDetail.si)renderDetail();const sp=ui.sp,i=Z?slotAt(sp,eh):-1,sl=Z?Z.sp[sp].slots[i]:null;$('clock').textContent=hh(ui.h);$('hour').value=ui.h;const hi=$('hourIn');if(hi&&hi.ownerDocument.activeElement!==hi)hi.value=hh(ui.h);
   const ns=sl?Z.sp[sp].slots[nextSlot(sp,i)]:null;const left=sl?wrap(sl[2]-eh):0;const dl=$('detLeft');if(dl&&sl)dl.textContent=realMin(left);renderGameClk();
   $('doing').innerHTML=sl?`<span class="pill" style="background:var(--${sl[0]})">${TN[sl[0]]}</span> <small>${hh(sl[1])}–${hh(sl[2])}</small>${ns?`<br><small class="mute">Luego ${TN[ns[0]].toLowerCase()}${adv?` (llegan ~${hh(wrap(ns[1]-adv))})`:''} · en ${realMin(left)} reales</small>`:''}`:''}
 // la hora que guardó el juego en playerinformation_adf, proyectada a ahora (×4); el usuario decide si usarla
@@ -268,7 +268,10 @@ const applyBase=()=>{$('base').value=ui.base;$('map').style.display=ui.base==='r
 $('base').onchange=e=>{ui.base=e.target.value;saveUi();applyBase();draw()};applyBase();
 $('sp').value=ui.sp;$('sp').onchange=e=>{ui.sp=e.target.value;sel=null;saveUi();refresh()};
 $('sort').value=ui.sort;$('sort').onchange=e=>{ui.sort=e.target.value;saveUi();renderHerds()};
-$('hour').oninput=e=>{ui.h=+e.target.value;if(live){live={h0:ui.h,t0:Date.now()};ui.live=live}saveUi();renderClock();draw()};
+function setHour(v){ui.h=wrap(v);if(live){live={h0:ui.h,t0:Date.now()};ui.live=live;lastSlot=-1}saveUi();renderClock();draw()}
+$('hour').oninput=e=>setHour(+e.target.value);
+// hora exacta escrita a mano (HH:MM); si el reloj sigue al juego, sigue avanzando desde ahí
+$('hourIn').onchange=e=>{const m=/^(\d{1,2}):(\d{2})/.exec(e.target.value);if(m)setHour(+m[1]+ +m[2]/60)};
 let live=null,liveT=null,lastSlot=-1;
 $('adv').value=String(+ui.adv||0);$('adv').onchange=e=>{ui.adv=+e.target.value;saveUi();refresh()};
 $('useGameClk').onclick=()=>{if(gameHour==null||!player)return;if(playing)$('play').click();$('live').onclick(null,{h0:gameHour,t0:player.when});msg('Reloj ajustado a la hora guardada por el juego')};

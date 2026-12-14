@@ -10,7 +10,7 @@ Mapa companion para **theHunter: Call of the Wild** (reserva Goodnight Ranch, Te
 - **Área real de cada zona y zona siguiente:** cada zona se dibuja con su forma (casillas de 32 m, tal como las define el juego), no solo con su centro. La zona a la que irá cada manada en el tramo siguiente aparece en contorno punteado con una flecha, y la ficha y el reloj dicen cuánto falta para el cambio.
 - **Trofeos:** muestra el mejor macho por especie, la distancia al diamante y cuántos diamantes hay en tu reserva.
 - **Lectura automática** (Chrome y Edge): conectas una vez tu carpeta de partidas y la app la revisa cada pocos segundos. En **Brave** hay que activar antes `brave://flags/#file-system-access-api` (Enabled y reiniciar).
-- **Reloj del juego:** pones la hora que ves en el juego y avanza sola a la velocidad del juego (1 hora = 15 minutos reales).
+- **Reloj del juego:** pones la hora que ves en el juego (con el deslizador, al minuto, o escribiéndola exacta) y avanza sola a la velocidad del juego (1 hora = 15 minutos reales).
 - **Overlay siempre encima** (Chrome y Edge): una ventana flotante con el mapa que queda encima del juego. El juego tiene que estar en modo ventana sin bordes.
 - **Coordenadas:** usa la misma X/Z que el juego y que GamesOMG. Trae «Ir a coordenadas», medición de distancias y cuadrícula de 1 km. Con clic derecho (o pulsación larga) en cualquier punto del mapa copias sus coordenadas o navegas hacia él.
 - **Navegar a un punto:** con clic derecho → «Navegar aquí», o con 🧭 en la ficha de una manada. El mapa traza una línea desde tu posición y un aviso (también en el overlay) da la distancia y el rumbo en grados, como la brújula del juego. Se actualiza cada vez que el juego guarda tu posición.
