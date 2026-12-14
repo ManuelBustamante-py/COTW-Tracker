@@ -27,7 +27,7 @@ const hh=h=>{let m=Math.floor(h*60+1e-6)%1440;return String(Math.floor(m/60)).pa
 let pickCb=null,popBuf=null;
 let Z=null,save=null,player=null,gameHour=null,sel=null,playing=null;
 const K='gnr-app-v2',KM='gnr-map-v1';
-let ui={sp:'scimitar_horned_oryx',h:21.5,lHerds:1,lAll:0,lSpawn:0,lMe:1,lMarks:1,lGrid:0,lNext:1,lRoads:1,adv:1,nav:null,autoClk:1,sort:'best',base:'relief'};
+let ui={sp:'scimitar_horned_oryx',h:21.5,lHerds:1,lAll:0,lSpawn:0,lMe:1,lMarks:1,lGrid:0,lNext:1,lRoads:1,adv:1,vel:1,nav:null,autoClk:1,sort:'best',base:'relief'};
 try{Object.assign(ui,JSON.parse(localStorage.getItem(K)||'{}'))}catch(e){}
 let marks={m:[]};try{marks=Object.assign(marks,JSON.parse(localStorage.getItem(KM)||'{}'))}catch(e){}
 const saveUi=()=>{try{localStorage.setItem(K,JSON.stringify(ui))}catch(e){}};
@@ -131,6 +131,28 @@ function placeLabels(L,obs,q){const fs=11*q,boxes=obs.slice(),out=[];L.sort((a,b
       if(boxes.some(b=>bx<b[2]&&bx+w>b[0]&&by<b[3]&&by+h>b[1]))continue;
       boxes.push([bx,by,bx+w,by+h]);out.push(`<text x="${bx.toFixed(1)}" y="${(by+h*.8).toFixed(1)}"${l.cls?` class="${l.cls}"`:''} style="font-size:${fs.toFixed(2)}px">${esc(l.t)}</text>`);break}}
   return out.join('')}
+// ---- trayecto: dónde va la manada entre una zona y la siguiente ----
+// Llega a la zona siguiente a la hora oficial menos ui.adv; sale con el tiempo justo para recorrer la distancia
+// en línea recta a ui.vel m/s (reales; 1 h de juego = 900 s reales). Devuelve su posición estimada a la hora h.
+function herdPos(sp,o,h){const sl=Z.sp[sp].slots,seq=o.g.NeedZonePathGuids,zi=zoneIndex(sp),n=sl.length,adv=+ui.adv||0;
+  const si=slotAt(sp,effH(h));if(si<0)return null;const A=zi.get(seq[si]);if(!A)return null;const ni=(si+1)%n,B=zi.get(seq[ni]);
+  const p={si,ni,A,B,x:A.x,z:A.z,mov:false};if(!B||B===A)return p;
+  const dist=Math.hypot(B.x-A.x,B.z-A.z),slotLen=wrap(sl[si][2]-sl[si][1])||24,T=Math.min(dist/((+ui.vel||1)*900),slotLen*.9);
+  const arr=wrap(sl[ni][1]-adv),until=wrap(arr-h);Object.assign(p,{dist,T,arr,dep:wrap(arr-T)});
+  if(until<=T){const f=T?1-until/T:1;Object.assign(p,{mov:true,f,x:A.x+(B.x-A.x)*f,z:A.z+(B.z-A.z)*f})}
+  return p}
+// trayecto que termina en el turno j (de la zona del turno anterior a la del turno j): salida, llegada y duración
+function leg(sp,o,j){const sl=Z.sp[sp].slots,n=sl.length,seq=o.g.NeedZonePathGuids,zi=zoneIndex(sp),i=(j-1+n)%n,A=zi.get(seq[i]),B=zi.get(seq[j]);
+  if(!A||!B||A===B)return null;const dist=Math.hypot(B.x-A.x,B.z-A.z),slotLen=wrap(sl[i][2]-sl[i][1])||24,T=Math.min(dist/((+ui.vel||1)*900),slotLen*.9),arr=wrap(sl[j][1]-(+ui.adv||0));
+  return{A,B,T,arr,dep:wrap(arr-T)}}
+// dónde cruzarla: en sus próximos trayectos (hasta 12 h de juego), el punto más cercano a ti al que todavía no ha llegado
+function intercept(p,h,sp,o){if(!p||!player)return null;const n=Z.sp[sp].slots.length;let best=null;
+  for(let k=1;k<=n;k++){const j=(p.si+k)%n,L=leg(sp,o,j);if(!L||!L.T)continue;const toDep=wrap(L.dep-h),moving=p.mov&&k===1;if(!moving&&toDep>12)break;
+    const{A,B}=L,dx=B.x-A.x,dz=B.z-A.z,L2=dx*dx+dz*dz;let t=Math.max(0,Math.min(1,((player.x-A.x)*dx+(player.z-A.z)*dz)/L2));
+    if(moving&&t<=p.f+.02)continue;                       // ya pasó por ahí
+    const x=A.x+dx*t,z=A.z+dz*t,d=Math.hypot(x-player.x,z-player.z),when=wrap(L.dep+t*L.T),inH=moving?wrap(when-h):toDep+t*L.T;
+    if(!best||d<best.d-50)best={x,z,t,when,inH,d}}
+  return best}
 const realMin=gh=>{const m=Math.max(0,Math.round(gh*15));return m<60?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`};
 const slotAt=(sp,h)=>Z.sp[sp].slots.findIndex(s=>h>=s[1]&&h<s[2]);
 const centerOn=(ix,iy,k)=>{V.user=1;V.k=Math.max(V.k,k||2.5);V.x=vp.clientWidth/2-ix*V.k;V.y=vp.clientHeight/2-iy*V.k;apply()};
@@ -208,7 +230,8 @@ function draw(){
   if(ui.lAll&&st){for(const a of Z.sp[sp][st[0]]){const[x,y]=toImg(a[1],a[2]);s+=`<circle cx="${x}" cy="${y}" r="${r(2.4)}" fill="var(--${st[0]})" opacity=".55"/>`}}
   const H=herdsOf(sp),zi=zoneIndex(sp),selH=sel!==null&&H[sel]?H[sel]:null,ni=nextSlot(sp,si);
   // manadas agrupadas por su zona actual y zonas a las que van después
-  const at=new Map();if(st)H.forEach(o=>{const id=o.g.NeedZonePathGuids[si];const z=zi.get(id);if(!z)return;(at.get(id)||at.set(id,{z,list:[]}).get(id)).list.push(o)});
+  const P=new Map(H.map(o=>[o,herdPos(sp,o,ui.h)]));
+  const at=new Map();if(st)H.forEach(o=>{if(P.get(o)&&P.get(o).mov)return;const id=o.g.NeedZonePathGuids[si];const z=zi.get(id);if(!z)return;(at.get(id)||at.set(id,{z,list:[]}).get(id)).list.push(o)});
   const nx=new Map();if(ui.lHerds&&ui.lNext&&st&&ni>=0)H.forEach(o=>{if(selH&&o!==selH)return;const id=o.g.NeedZonePathGuids[ni],cur=o.g.NeedZonePathGuids[si];if(id===cur)return;const z=zi.get(id),c=zi.get(cur);if(!z||!c)return;const e=nx.get(id)||{z,from:new Set()};e.from.add(cur);nx.set(id,e)});
   // 1) áreas: recorrido de la elegida, zonas siguientes (punteadas) y zonas actuales
   if(selH)for(const id of new Set(selH.g.NeedZonePathGuids)){const z=zi.get(id);if(z)s+=areaSvg(z,r,.14,false)}
@@ -226,6 +249,16 @@ function draw(){
     s+=`<g data-h="${target}" style="cursor:pointer"${dim?' opacity=".35"':''}><circle cx="${x}" cy="${y}" r="${r(rr)}" fill="var(--${z.t})" stroke="${dia?'var(--gold)':'#fff'}" stroke-width="${r(dia?3:1.5)}"/>${list.length>1?`<text x="${x}" y="${y+3.5*q}" text-anchor="middle" style="font-size:${r(10)}px">${list.length}</text>`:''}</g>`;
     obs.push([x-rr*q,y-rr*q,x+rr*q,y+rr*q]);
     if(!dim&&best&&best.best&&(k>1.4||isSel||dia))labels.push({x,y,t:f1(best.best.Score)+(dia?' ◆':''),pri:isSel?100:(dia?40:10)+best.best.Score/1e4,cls:dia?'dia':'',g:rr+3})}
+  // 5) manadas en camino: en su posición estimada, con una flecha hacia la zona a la que van
+  if(ui.lHerds&&st)for(const o of H){const p=P.get(o);if(!p||!p.mov)continue;const isSel=o===selH,dim=!!selH&&!isSel;
+    const[x,y]=toImg(p.x,p.z),[bx,by]=toImg(p.B.x,p.B.z),L=Math.hypot(bx-x,by-y)||1,ux=(bx-x)/L,uy=(by-y)/L,rr=isSel?9:6,dia=!!o.dia;
+    s+=`<g data-h="${o.i}" style="cursor:pointer"${dim?' opacity=".35"':''}>${isSel?`<circle cx="${x}" cy="${y}" r="${r(16)}" fill="var(--${p.B.t})" opacity=".25"/>`:''}<circle cx="${x}" cy="${y}" r="${r(rr)}" fill="var(--${p.B.t})" stroke="${dia?'var(--gold)':'#fff'}" stroke-width="${r(dia?3:1.5)}" stroke-dasharray="${r(3)} ${r(2)}"/>${arrowSvg(x+ux*rr*q,y+uy*rr*q,x+ux*(rr+26)*q,y+uy*(rr+26)*q,q,'#fff',.95,1.4,false)}</g>`;
+    obs.push([x-rr*q,y-rr*q,x+rr*q,y+rr*q]);
+    if(!dim&&(isSel||(o.best&&(k>1.4||dia))))labels.push({x,y,t:isSel?'ahora (estimado)':f1(o.best.Score)+(dia?' ◆':''),pri:isSel?100:(dia?40:10),cls:dia&&!isSel?'dia':'',g:rr+3})}
+  // 6) manada elegida: dónde cruzarla en su próximo trayecto
+  if(selH){const ic=intercept(P.get(selH),ui.h,sp,selH);if(ic&&ic.d>40){const[x,y]=toImg(ic.x,ic.z),[px,py]=player?toImg(player.x,player.z):[x,y];
+    s+=`<line x1="${px}" y1="${py}" x2="${x}" y2="${y}" stroke="#fff" stroke-opacity=".7" stroke-width="${r(1.4)}" stroke-dasharray="${r(3)} ${r(4)}"/><rect x="${x-5*q}" y="${y-5*q}" width="${10*q}" height="${10*q}" transform="rotate(45 ${x} ${y})" fill="#fff" stroke="#000" stroke-width="${r(1.2)}"/>`;
+    obs.push([x-6*q,y-6*q,x+6*q,y+6*q]);labels.push({x,y,t:'cruce ~'+hh(ic.when),pri:90})}}
   if(ui.lGrid){const st=1000;for(let x=Math.ceil(-11800/st)*st;x<=-3400;x+=st){const[a]=toImg(x,0);s+=`<line x1="${a}" y1="0" x2="${a}" y2="939" stroke="#fff" stroke-opacity=".25" stroke-width="${r(1)}"/><text x="${a+3}" y="${12/Math.sqrt(k)+4}" style="font-size:${r(10)}px">X ${x}</text>`}for(let z=Math.ceil(4900/st)*st;z<=13300;z+=st){const[,b]=toImg(0,z);s+=`<line x1="0" y1="${b}" x2="1058" y2="${b}" stroke="#fff" stroke-opacity=".25" stroke-width="${r(1)}"/><text x="4" y="${b-3}" style="font-size:${r(10)}px">Z ${z}</text>`}}
   if(gotoPin){const[x,y]=toImg(gotoPin[0],gotoPin[1]);const q=10/Math.sqrt(k);s+=`<circle cx="${x}" cy="${y}" r="${q}" fill="none" stroke="#ff3b3b" stroke-width="${r(3)}"/><line x1="${x-q*1.6}" y1="${y}" x2="${x+q*1.6}" y2="${y}" stroke="#ff3b3b" stroke-width="${r(2)}"/><line x1="${x}" y1="${y-q*1.6}" x2="${x}" y2="${y+q*1.6}" stroke="#ff3b3b" stroke-width="${r(2)}"/><text x="${x+q*1.8}" y="${y-q}" style="font-size:${r(12)}px">${fmtXZ(gotoPin[0],gotoPin[1])}</text>`}
   if(meas){const P=meas.map(w=>toImg(w[0],w[1]));P.forEach(p=>{s+=`<circle cx="${p[0]}" cy="${p[1]}" r="${r(5)}" fill="#fff" stroke="#000" stroke-width="${r(1.5)}"/>`});if(P.length===2){const d=Math.hypot(meas[1][0]-meas[0][0],meas[1][1]-meas[0][1]);s+=`<line x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[1][0]}" y2="${P[1][1]}" stroke="#fff" stroke-width="${r(2.5)}" stroke-dasharray="6 4"/><text x="${(P[0][0]+P[1][0])/2+6}" y="${(P[0][1]+P[1][1])/2-6}" style="font-size:${r(13)}px">${Math.round(d)} m</text>`}}
@@ -263,12 +296,22 @@ function inZone(z,x,zc,m){const a=z.a,g=Z.grid;if(!g||!a||a.length<7)return Math
 // si estás en una zona del recorrido de la manada elegida: cuánto falta (tiempo real) para que llegue y a qué distancia está
 function updEta(){const el=$('detEta');if(!el)return;el.classList.remove('soft');const o=sel!==null?herdsOf(ui.sp)[sel]:null;if(!o||!player){el.hidden=true;return}
   const sp=ui.sp,zi=zoneIndex(sp),sl=Z.sp[sp].slots,seq=o.g.NeedZonePathGuids,n=seq.length,adv=+ui.adv||0,eh=effH(ui.h),si=slotAt(sp,eh);if(si<0){el.hidden=true;return}
-  const cur=zi.get(seq[si]);const d=cur?Math.round(Math.hypot(cur.x-player.x,cur.z-player.z)):null;const M=50;
-  if(cur&&inZone(cur,player.x,player.z,M)){el.hidden=false;el.innerHTML=`📍 Estás en la zona donde debería estar la manada #${o.i+1} ahora (hasta ~${hh(wrap(sl[si][2]-adv))} del juego, ${realMin(wrap(sl[si][2]-eh))} reales).`;return}
+  const cur=zi.get(seq[si]),hp=herdPos(sp,o,ui.h)||cur;const d=hp?Math.round(Math.hypot(hp.x-player.x,hp.z-player.z)):null;const M=50;
+  if(cur&&!(hp&&hp.mov)&&inZone(cur,player.x,player.z,M)){el.hidden=false;el.innerHTML=`📍 Estás en la zona donde debería estar la manada #${o.i+1} ahora (hasta ~${hh(wrap(sl[si][2]-adv))} del juego, ${realMin(wrap(sl[si][2]-eh))} reales).`;return}
   for(let k=1;k<n;k++){const j=(si+k)%n,z=zi.get(seq[j]);if(!z||z===cur||!inZone(z,player.x,player.z,M))continue;
     const left=wrap(sl[j][1]-adv-ui.h);el.hidden=false;
     el.innerHTML=`📍 La manada #${o.i+1} está a <b>${realMin(left)} reales</b> de llegar a donde estás (llega ~${hh(wrap(sl[j][1]-adv))} del juego, a ${({F:'comer',D:'beber',R:'descansar'})[z.t]}) y ahora está a <b>${fmtDist(d)}</b> de ti.`;return}
   el.hidden=false;el.classList.add('soft');el.innerHTML=`<span>Párate en una de sus zonas para ver cuánto falta para que llegue. Ahora está a ${fmtDist(d)} de ti.</span>`}
+// ficha: dónde va ahora (si está en camino) y dónde cruzarla
+const actBtns=(x,z)=>`<span class="acts"><button type="button" data-copy="${Math.round(x)} ${Math.round(z)}" title="Copiar coordenadas" aria-label="Copiar coordenadas">📋</button><button type="button" data-nav="${Math.round(x)} ${Math.round(z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></span>`;
+function updPos(){const el=$('detPos');if(!el)return;const o=sel!==null?herdsOf(ui.sp)[sel]:null;if(!o){el.innerHTML='';return}
+  const p=herdPos(ui.sp,o,ui.h);if(!p){el.innerHTML='';return}let s='';
+  const nl=$('detNowL');if(nl){nl.textContent=p.mov?'Salió de aquí':'Ahora';$('detNow').classList.toggle('left',!!p.mov)}
+  if(p.mov)s+=`<div class="zline move"><div><small>En camino · ${Math.round(p.f*100)} % del trayecto · llega ~${hh(p.arr)} (en ${realMin(wrap(p.arr-ui.h))} reales)</small><span class="pill" style="background:var(--${p.B.t})">Va a ${({F:'comer',D:'beber',R:'descansar'})[p.B.t]}</span> <b>≈ ${fmtXZ(p.x,p.z)}</b>${player?` · a ${fmtDist(Math.hypot(p.x-player.x,p.z-player.z))} de ti`:''}</div>${actBtns(p.x,p.z)}</div>`;
+  const ic=intercept(p,ui.h,ui.sp,o);
+  if(ic)s+=ic.d<=40?`<p class="eta">🎯 Estás sobre su ruta: pasa por aquí ~${hh(ic.when)} del juego (en ${realMin(ic.inH)} reales).</p>`
+    :`<div class="zline icpt"><div><small>Para cruzarla · ${ic.t<=.01?'sale de esa zona':ic.t>=.99?'llega a esa zona':'pasa'} ~${hh(ic.when)} del juego (en ${realMin(ic.inH)} reales)</small><b>${fmtXZ(ic.x,ic.z)}</b> · a ${fmtDist(ic.d)} de ti</div>${actBtns(ic.x,ic.z)}</div>`;
+  el.innerHTML=s}
 function renderDetail(){
   const box=$('detail');const H=herdsOf(ui.sp);const o=sel!==null?H[sel]:null;if(!o){box.hidden=true;return}
   const sp=ui.sp,zi=zoneIndex(sp),sl=Z.sp[sp].slots,eh=effH(ui.h),adv=+ui.adv||0,si=slotAt(sp,eh);const cur=zi.get(o.g.NeedZonePathGuids[si]);
@@ -276,13 +319,14 @@ function renderDetail(){
   const an=[...o.g.Animals].sort((a,b)=>b.Score-a.Score).map(a=>`<li>${a.Gender===1?'♂ macho':'♀ hembra'} · ${Math.round(a.Weight)} kg${a.Gender===1?` · ${f1(a.Score)}${a.Score>=SP[sp].dia?' <b class="dia">◆ diamante</b>':''}`:''}</li>`).join('');
   renderDetail.si=si;box.hidden=false;
   box.innerHTML=`<div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><h3 style="margin:0;flex:1">${esc(SP[sp].n)} · manada #${o.i+1}</h3><button type="button" id="detClose" aria-label="Cerrar ficha">✕</button></div>
-  ${cur?`<div class="zline now"><div><small>Ahora · ${hh(sl[si][1])}–${hh(sl[si][2])}</small><span class="pill" style="background:var(--${sl[si][0]})">${TN[sl[si][0]]}</span> <b>${fmtXZ(cur.x,cur.z)}</b></div><span class="acts"><button type="button" data-copy="${Math.round(cur.x)} ${Math.round(cur.z)}" title="Copiar coordenadas" aria-label="Copiar coordenadas">📋</button><button type="button" data-nav="${Math.round(cur.x)} ${Math.round(cur.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></span></div>`:''}
+  ${cur?`<div class="zline now" id="detNow"><div><small><span id="detNowL">Ahora</span> · ${hh(sl[si][1])}–${hh(sl[si][2])}</small><span class="pill" style="background:var(--${sl[si][0]})">${TN[sl[si][0]]}</span> <b>${fmtXZ(cur.x,cur.z)}</b></div><span class="acts"><button type="button" data-copy="${Math.round(cur.x)} ${Math.round(cur.z)}" title="Copiar coordenadas" aria-label="Copiar coordenadas">📋</button><button type="button" data-nav="${Math.round(cur.x)} ${Math.round(cur.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></span></div>`:''}
+  <div id="detPos"></div>
   ${(()=>{const ni=nextSlot(sp,si);if(ni<0||!cur)return'';const nz=zi.get(o.g.NeedZonePathGuids[ni]),t=sl[ni];if(!nz)return'';const same=nz===cur;const d=Math.round(Math.hypot(nz.x-cur.x,nz.z-cur.z));
     return`<div class="zline"><div><small>Luego · ${hh(t[1])}–${hh(t[2])}${adv?` · llegan ~${hh(wrap(t[1]-adv))}`:''} · en <span id="detLeft">${realMin(wrap(sl[si][2]-eh))}</span> reales</small><span class="pill" style="background:var(--${t[0]})">${TN[t[0]]}</span> ${same?'en la misma zona':`<b>${fmtXZ(nz.x,nz.z)}</b> · a ${fmtDist(d)}`}</div>${same?'':`<span class="acts"><button type="button" data-copy="${Math.round(nz.x)} ${Math.round(nz.z)}" title="Copiar coordenadas" aria-label="Copiar coordenadas">📋</button><button type="button" data-nav="${Math.round(nz.x)} ${Math.round(nz.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></span>`}</div>`})()}
   <p id="detEta" class="eta" hidden></p>
   <table class="zt">${rows}</table>
   <details style="margin-top:8px"><summary>${o.n} ${o.n===1?'animal':'animales'} (${o.m} ♂)</summary><ul class="ani">${an}</ul></details>`;
-  updEta();
+  updPos();updEta();
 }
 $('detail').onclick=async e=>{if(e.target.id==='detClose'){sel=null;renderHerds();draw();return}
   const nv=e.target.closest('[data-nav]');if(nv){const[x,z]=nv.dataset.nav.split(' ').map(Number);setNav(x,z);return}
@@ -293,7 +337,7 @@ function renderHerds(){renderDetail();
   const L=[...H].sort(ui.sort==='n'?(a,b)=>b.n-a.n:ui.sort==='i'?(a,b)=>a.i-b.i:(a,b)=>(b.best?b.best.Score:-1)-(a.best?a.best.Score:-1));
   $('herds').innerHTML=L.map(o=>`<button type="button" class="herd${o.i===sel?' sel':''}" data-herd="${o.i}"><b class="n">#${o.i+1}</b><span>${o.n} ${o.n===1?'animal':'animales'} · ${o.m} ♂${o.best?`<br><small>mejor ♂ ${Math.round(o.best.Weight)} kg</small>`:''}</span><span class="sc${o.dia?' dia':''}">${o.best?f1(o.best.Score):'—'}${o.dia?'<br><small class="dia">◆ diamante</small>':''}</span></button>`).join('');
 }
-$('herds').onclick=e=>{const b=e.target.closest('[data-herd]');if(!b)return;sel=+b.dataset.herd;renderHerds();const o=herdsOf(ui.sp)[sel],si=slotAt(ui.sp,effH(ui.h)),z=zoneIndex(ui.sp).get(o.g.NeedZonePathGuids[si]);if(z){const[x,y]=toImg(z.x,z.z);$('coordMsg').textContent=`Manada #${o.i+1} ahora: ${fmtXZ(z.x,z.z)}`;centerOn(x,y,3)}else draw()};
+$('herds').onclick=e=>{const b=e.target.closest('[data-herd]');if(!b)return;sel=+b.dataset.herd;renderHerds();const o=herdsOf(ui.sp)[sel],z=herdPos(ui.sp,o,ui.h);if(z){const[x,y]=toImg(z.x,z.z);$('coordMsg').textContent=`Manada #${o.i+1} ahora${z.mov?' (en camino)':''}: ${fmtXZ(z.x,z.z)}`;centerOn(x,y,3)}else draw()};
 function renderTrophies(){
   $('trophyHint').hidden=!!save;
   $('tt').innerHTML=Object.entries(SP).map(([k,v])=>{const H=herdsOf(k);const all=H.flatMap(o=>o.g.Animals);const males=all.filter(a=>a.Gender===1);const best=males.reduce((b,a)=>a.Score>(b?b.Score:-1)?a:b,null);const nd=males.filter(a=>a.Score>=v.dia).length;const pct=best?Math.min(100,best.Score/v.dia*100):0;
@@ -315,12 +359,13 @@ function setHour(v){ui.h=wrap(v);if(live){live={h0:ui.h,t0:Date.now()};ui.live=l
 $('hour').oninput=e=>setHour(+e.target.value);
 // hora exacta escrita a mano (HH:MM); si el reloj sigue al juego, sigue avanzando desde ahí
 $('hourIn').onchange=e=>{const m=/^(\d{1,2}):(\d{2})/.exec(e.target.value);if(m)setHour(+m[1]+ +m[2]/60)};
-let live=null,liveT=null,lastSlot=-1;
+let live=null,liveT=null,lastSlot=-1,lastDraw=0;
 $('adv').value=String(+ui.adv||0);$('adv').onchange=e=>{ui.adv=+e.target.value;saveUi();refresh()};
+$('vel').value=String(+ui.vel||1);$('vel').onchange=e=>{ui.vel=+e.target.value;saveUi();refresh()};
 $('autoClk').checked=!!ui.autoClk;$('autoClk').onchange=e=>{ui.autoClk=e.target.checked?1:0;saveUi();if(ui.autoClk){lastSync=0;autoSyncClock()}};
 $('useGameClk').onclick=()=>{if(gameHour==null||!player)return;if(playing)$('play').click();$('live').onclick(null,{h0:gameHour,t0:player.when});msg('Reloj ajustado a la hora guardada por el juego')};
 $('navb').onclick=e=>{if(e.target.closest('[data-navoff]'))clearNav()};
-function tickLive(){if(!live)return;ui.h=((live.h0+(Date.now()-live.t0)/1000*4/3600)%24+24)%24;renderClock();const si=slotAt(ui.sp,effH(ui.h));if(si!==lastSlot){lastSlot=si;draw()}}
+function tickLive(){if(!live)return;ui.h=((live.h0+(Date.now()-live.t0)/1000*4/3600)%24+24)%24;renderClock();const si=slotAt(ui.sp,effH(ui.h));if(si!==lastSlot||Date.now()-lastDraw>5000){lastSlot=si;lastDraw=Date.now();draw();if(sel!==null)updPos()}}
 $('live').onclick=(ev,resume)=>{if(live&&!resume){live=null;ui.live=null;clearInterval(liveT);$('live').classList.remove('on');$('live').textContent='⏱ Seguir la hora del juego';saveUi();return}
   if(playing)$('play').click();clearInterval(liveT);live=resume||{h0:ui.h,t0:Date.now()};ui.live=live;saveUi();lastSlot=-1;$('live').classList.add('on');$('live').textContent='⏱ Siguiendo el juego (×4)';liveT=setInterval(tickLive,1000);tickLive()};
 $('play').onclick=()=>{if(live)$('live').click();if(playing){clearInterval(playing);playing=null;$('play').textContent='▶ Pasar el día';return}$('play').textContent='❚❚ Pausa';playing=setInterval(()=>{ui.h=(ui.h+0.25)%24;renderClock();draw()},350)};

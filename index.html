@@ -37,6 +37,7 @@ input[type=range]{width:100%;accent-color:var(--acc);margin:6px 0 2px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .field{display:grid;gap:4px;font-size:12px;color:var(--mute);font-weight:600}
 .field>select,.field>input{color:var(--ink);font-weight:400}
+.grid2 .full{grid-column:1/-1}
 .wrap{max-width:1240px;margin:0 auto;padding:0 16px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
@@ -126,6 +127,9 @@ details.card[open]>summary{margin-bottom:10px}
 .zline{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:9px;background:var(--panel2);margin-top:8px;font-size:13.5px}
 .zline small{display:block;font-size:11.5px;margin-bottom:3px}.zline .pill{font-size:11px;padding:0 8px;vertical-align:1px}
 .zline.now{box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 50%,transparent) inset}
+.zline.now.left{box-shadow:none;opacity:.7}
+.zline.move{box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 50%,transparent) inset;background:color-mix(in srgb,var(--acc) 10%,var(--panel2))}
+.zline.icpt{border-left:3px solid #fff}
 .acts{display:flex;gap:4px;flex:none}.acts button{min-height:30px;width:32px;padding:0;font-size:13px}
 .eta.soft{background:var(--panel2);border-color:var(--line);color:var(--mute)}
 .eta{margin:10px 0 0!important;padding:8px 10px;border-radius:9px;background:color-mix(in srgb,var(--acc) 14%,transparent);border:1px solid color-mix(in srgb,var(--acc) 40%,transparent);font-size:13.5px}
@@ -155,7 +159,7 @@ body.ovm #ovBar{display:flex;gap:8px;align-items:center;height:44px;padding:0 8p
 #ovBar select{width:auto;min-height:30px;padding:2px 6px;font-size:13px;background:#221e1a;color:#fff;border-color:#3a3129}
 #ovBar .clock{font-size:22px;color:#fff}
 body.ovm #detail{position:absolute;right:8px;bottom:52px;width:min(280px,calc(100% - 70px));max-height:50%;overflow:auto;z-index:5;font-size:13px;padding:10px;box-shadow:0 8px 24px #0009}
-body.ovm #detail .zt,body.ovm #detail details{display:none}body.ovm #detail h3{font-size:14px}body.ovm #detail .zline{padding:6px 8px;margin-top:6px}
+body.ovm #detail .zt,body.ovm #detail details,body.ovm #velF{display:none}body.ovm #detail h3{font-size:14px}body.ovm #detail .zline{padding:6px 8px;margin-top:6px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -187,6 +191,7 @@ body.ovm #detail .zt,body.ovm #detail details{display:none}body.ovm #detail h3{f
       <div class="grid2">
         <label class="field">Hora exacta del juego<input type="time" id="hourIn" step="60" aria-label="Escribe la hora exacta del juego"></label>
         <label class="field">Llegan antes<select id="adv" title="Cuánto antes de la hora oficial llegan las manadas a su zona siguiente"><option value="0">A la hora</option><option value="0.5">30 min</option><option value="1">1 h</option><option value="1.5">1 h 30</option><option value="2">2 h</option></select></label>
+        <label class="field full" id="velF">Ritmo en ruta<select id="vel" title="A qué velocidad caminan las manadas entre una zona y la siguiente; con esto se calcula dónde van y cuándo pasan cerca de ti"><option value="0.6">Lento (≈2 km/h)</option><option value="1">Normal (≈3,6 km/h)</option><option value="1.5">Rápido (≈5,4 km/h)</option></select></label>
       </div>
       <div id="gameClk" hidden><span id="gcTxt"></span><button type="button" id="useGameClk">Usar</button></div>
       <label class="chk" style="margin-top:6px"><input type="checkbox" id="autoClk" checked> Ajustar el reloj solo cuando el juego guarde</label>
