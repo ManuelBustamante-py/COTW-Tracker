@@ -90,6 +90,15 @@ export async function initFolder() {
   const card = $('appCard');
   card.hidden = false;
   if (!('showDirectoryPicker' in window)) {
+    if (navigator.brave) {
+      const flag = 'brave://flags/#file-system-access-api';
+      card.innerHTML = `<h3>Lectura automática</h3><p class="mute" style="font-size:14px;margin:0 0 8px">Brave trae desactivada la lectura de carpetas. Para que la app lea tu partida sola cada pocos segundos:</p>
+        <ol style="font-size:14px;margin:0 0 8px;padding-left:20px"><li>Copia esta dirección y ábrela en una pestaña nueva.</li><li>Cambia <b>File System Access API</b> a <b>Enabled</b> y pulsa <b>Relaunch</b>.</li></ol>
+        <div class="row"><input type="text" readonly value="${flag}" id="fFlag" style="flex:1;font-size:13px"><button type="button" id="fCopy">Copiar</button></div>
+        <p class="msg" id="fMsg">Mientras tanto, los archivos cargados a mano no se actualizan solos: vuelve a cargarlos.</p>`;
+      $('fCopy').onclick = async () => { try { await navigator.clipboard.writeText(flag); msg('Copiado. Pégalo en una pestaña nueva.'); } catch (e) { $('fFlag').select(); } };
+      return;
+    }
     card.innerHTML = '<h3>Lectura automática</h3><p class="mute" style="font-size:14px;margin:0">Tu navegador no permite leer carpetas. Abre la app en <b>Chrome</b> o <b>Edge</b> para que lea tu partida sola; mientras tanto, carga los archivos a mano.</p>';
     return;
   }
