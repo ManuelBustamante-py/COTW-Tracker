@@ -54,7 +54,11 @@ header nav a{color:#fff;font-weight:600}
 .ctx button{display:block;width:100%;text-align:left}
 #world{position:absolute;left:0;top:0;width:1058px;height:939px;transform-origin:0 0}
 #world img,#world svg{position:absolute;inset:0;width:1058px;height:939px}
-#ov text{font:700 11px "Public Sans",sans-serif;paint-order:stroke;stroke:#000;stroke-width:3px;fill:#fff;pointer-events:none}
+#ov text{font:700 11px "Public Sans",sans-serif;paint-order:stroke;stroke:#000;stroke-width:var(--hw,3px);stroke-linejoin:round;fill:#fff;pointer-events:none}
+#ov text.dia{fill:var(--gold)}
+.navb{position:absolute;left:10px;top:10px;z-index:15;background:#000000e6;color:#fff;border-radius:8px;padding:6px 36px 6px 10px;font-size:13px;max-width:calc(100% - 90px);box-shadow:0 4px 14px #0006}
+.navb .navd{display:block;font-weight:800;font-size:18px}.navb small{display:block;opacity:.8}
+.navb button{position:absolute;right:4px;top:4px;min-height:0;padding:2px 8px;background:transparent;color:#fff;border:0;font-size:16px}
 .zb{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
 .zb button{width:44px;justify-content:center;padding:0;background:#fffdf8e6;color:#231c14;border-color:#0003;font-weight:700;font-size:20px}
 .legend{position:absolute;left:10px;bottom:10px;background:#000a;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;display:flex;gap:12px;flex-wrap:wrap}
@@ -81,6 +85,7 @@ body.ovm #detail{position:absolute;right:8px;bottom:8px;width:300px;max-height:4
     <div id="vp"><div id="world"><img id="relief" src="/relief.jpg" alt="Relieve de Goodnight Ranch" draggable="false"><img id="map" src="/map.jpg" alt="Mapa de Goodnight Ranch" draggable="false"><svg id="ov" viewBox="0 0 1058 939"></svg></div>
       <div class="zb"><button type="button" id="zin" aria-label="Acercar">+</button><button type="button" id="zout" aria-label="Alejar">−</button><button type="button" id="zfit" aria-label="Ver toda la reserva" style="font-size:14px">⤢</button></div>
       <div class="status" id="status">Cargando zonas…</div>
+      <div class="navb" id="navb" hidden></div>
       <div class="coord" id="coord" aria-live="off">X —, Z —</div>
       <div class="legend"><span><i style="background:var(--F)"></i>Come</span><span><i style="background:var(--D)"></i>Bebe</span><span><i style="background:var(--R)"></i>Descansa</span><span><i style="background:#fff;outline:2px solid var(--gold)"></i>Tiene diamante</span><span>▲ Tú</span></div>
     </div>
@@ -129,8 +134,9 @@ code.path{display:block;font-size:12px;background:var(--bg);padding:6px 8px;bord
       <h3>Especie y hora</h3>
       <select id="sp" aria-label="Especie"></select>
       <div class="row" style="justify-content:space-between;margin-top:10px"><span class="clock" id="clock">08:00</span><span id="doing"></span></div>
+      <div id="gameClk" class="mute" style="font-size:13px;margin-top:4px" hidden><span id="gcTxt"></span> <button type="button" id="useGameClk">Usar esta hora</button></div>
       <input type="range" id="hour" min="0" max="23.75" step="0.25" value="8" aria-label="Hora del juego">
-      <div class="row" style="margin-top:6px"><button type="button" id="live">⏱ Seguir la hora del juego</button><button type="button" id="play">▶ Pasar el día</button><button type="button" id="pipBtn">🗗 Overlay siempre encima</button></div>
+      <div class="row" style="margin-top:6px"><button type="button" id="live">⏱ Seguir la hora del juego</button><button type="button" id="play">▶ Pasar el día</button><label class="row" style="font-size:14px;gap:6px">Llegan antes: <select id="adv" style="width:auto;min-height:36px;padding:4px 8px" title="Cuánto antes de la hora oficial llegan las manadas a su zona siguiente"><option value="0">a la hora</option><option value="0.5">30 min</option><option value="1">1 h</option><option value="1.5">1 h 30</option><option value="2">2 h</option></select></label><button type="button" id="pipBtn">🗗 Overlay siempre encima</button></div>
       <p class="mute" id="liveHint" style="font-size:13px;margin:6px 0 0">Pon la hora que ves en el juego y pulsa «Seguir la hora del juego»: el reloj avanza solo, a la velocidad del juego (1 hora del juego = 15 minutos reales). Si duermes, viajas o pausas, vuelve a ajustarla.</p>
     </div>
 
@@ -183,6 +189,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 <section class="band" id="horarios"><div class="wrap">
   <h2>Horario de cada especie</h2>
   <p class="mute" style="margin-top:-4px">Cada barra es el día completo de la especie según las zonas que usan sus manadas.</p>
+  <p class="mute" id="schedNote" style="font-size:14px"></p>
   <div class="scroll"><table class="stack"><thead><tr><th>Especie</th><th>Clase</th><th style="min-width:280px">00 · 06 · 12 · 18 · 24</th><th>Bebe</th><th>Calibre sugerido</th></tr></thead><tbody id="st"></tbody></table></div>
 </div></section>
 

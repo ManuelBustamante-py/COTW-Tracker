@@ -44,7 +44,7 @@ async function resolveDir(root) {
 
 async function readIfChanged(force) {
   const files = [];
-  for (const [k, name] of [['ap', 'animal_population_22'], ['pi', 'playerinformation_adf']]) {
+  for (const [k, name] of [['ap', 'animal_population_22'], ['pi', 'playerinformation_adf'], ['nz', 'found_need_zones_adf']]) {
     try {
       const f = await (await S.dir.getFileHandle(name)).getFile();
       if (force || f.lastModified !== S[k]) files.push([k, f]);

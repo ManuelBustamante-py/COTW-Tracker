@@ -12,7 +12,11 @@ Mapa companion para **theHunter: Call of the Wild** (reserva Goodnight Ranch, Te
 - **Lectura automática** (Chrome y Edge): conectas una vez tu carpeta de partidas y la app la revisa cada pocos segundos. En **Brave** hay que activar antes `brave://flags/#file-system-access-api` (Enabled y reiniciar).
 - **Reloj del juego:** pones la hora que ves en el juego y avanza sola a la velocidad del juego (1 hora = 15 minutos reales).
 - **Overlay siempre encima** (Chrome y Edge): una ventana flotante con el mapa que queda encima del juego. El juego tiene que estar en modo ventana sin bordes.
-- **Coordenadas:** usa la misma X/Z que el juego y que GamesOMG. Trae «Ir a coordenadas», medición de distancias y cuadrícula de 1 km. Con clic derecho (o pulsación larga) en cualquier punto del mapa copias sus coordenadas.
+- **Coordenadas:** usa la misma X/Z que el juego y que GamesOMG. Trae «Ir a coordenadas», medición de distancias y cuadrícula de 1 km. Con clic derecho (o pulsación larga) en cualquier punto del mapa copias sus coordenadas o navegas hacia él.
+- **Navegar a un punto:** con clic derecho → «Navegar aquí», o con 🧭 en la ficha de una manada. El mapa traza una línea desde tu posición y un aviso (también en el overlay) da la distancia y el rumbo en grados, como la brújula del juego. Se actualiza cada vez que el juego guarda tu posición.
+- **Llegan antes:** las manadas no esperan a la hora oficial para moverse a su zona siguiente. Con «Llegan antes» (1 h por defecto, ajustable) el mapa las muestra en la zona siguiente con esa anticipación.
+- **Horarios comprobados con tu partida:** si cargas `found_need_zones_adf` (la lectura automática lo hace sola), la app compara la hora exacta de cada zona que descubriste en el juego con su horario y, si difiere, usa la del juego.
+- **Hora guardada por el juego:** bajo el reloj aparece la hora que guardó el juego en `playerinformation_adf`, proyectada a ahora, con un botón para ajustar el reloj a ella.
 - **Sesiones compartidas** (Supabase): el anfitrión comparte un link, y todos ven sus manadas, la misma hora, la posición de cada jugador y las marcas que hagan.
 - **App instalable (PWA):** desde Chrome o Edge, con «Instalar app» en la barra de direcciones.
 
@@ -95,6 +99,6 @@ El script lee los paquetes del juego (`archives_win64/*.tab/.arc`) y genera `pub
 
 - **Posición en vivo de los animales:** la partida solo guarda la ruta del día de cada manada, no dónde está cada animal en ese momento. Si se espantan, el mapa no lo sabe; suelen volver a su ruta en el tramo siguiente.
 - **Pelaje y Gran Uno:** la partida no los indica, así que la app no los muestra.
-- **Hora del juego:** el juego no la guarda de forma fiable, por eso la pones tú.
+- **Hora del juego:** el juego la guarda solo cuando escribe tu posición, así que la app la proyecta a ahora y te deja ajustar el reloj con ella; si no coincide con la del juego, ponla tú.
 - **Atajos de teclado globales:** una página web no puede registrarlos. Para eso habría que empaquetar la app con Tauri o Electron.
 - **Otras reservas:** por ahora solo Goodnight Ranch. Las demás se pueden agregar con el mismo método (otro `reserve_N` y su calibración).

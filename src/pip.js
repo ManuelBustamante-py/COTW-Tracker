@@ -23,6 +23,7 @@ export function initPip() {
     try {
       pipWin = await window.documentPictureInPicture.requestWindow({ width: 560, height: 620 });
     } catch (e) { return; }
+    window.GNR_PIP = pipWin;
     const d = pipWin.document;
     // copiar estilos
     for (const node of document.querySelectorAll('style, link[rel="stylesheet"]')) d.head.append(node.cloneNode(true));
@@ -37,6 +38,6 @@ export function initPip() {
     moveTo($('detail'), $('vp'));
     btn.textContent = 'Cerrar overlay';
     setTimeout(() => d.getElementById('zfit') && d.getElementById('zfit').click(), 150);
-    pipWin.addEventListener('pagehide', () => { restore(); pipWin = null; btn.textContent = '🗗 Overlay siempre encima'; });
+    pipWin.addEventListener('pagehide', () => { window.GNR_PIP = null; restore(); pipWin = null; btn.textContent = '🗗 Overlay siempre encima'; });
   };
 }
