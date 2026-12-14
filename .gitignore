@@ -6,3 +6,6 @@ tools/out
 __pycache__
 *.pyc
 PROMPT_AGENTE.md
+
+# entorno local del marcador (tools/marcador.bat)
+tools/.venv-marcador/

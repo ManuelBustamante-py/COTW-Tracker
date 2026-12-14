@@ -17,6 +17,8 @@ Mapa companion para **theHunter: Call of the Wild** (reserva Goodnight Ranch, Te
 - **Llegan antes:** las manadas no esperan a la hora oficial para moverse a su zona siguiente. Con «Llegan antes» (1 h por defecto, ajustable) el mapa las muestra en la zona siguiente con esa anticipación.
 - **Horarios comprobados con tu partida:** si cargas `found_need_zones_adf` (la lectura automática lo hace sola), la app compara la hora exacta de cada zona que descubriste en el juego con su horario y, si difiere, usa la del juego.
 - **Reloj automático:** cada vez que el juego guarda tu posición también guarda la hora; la app ajusta el reloj a ella y sigue avanzando ×4 (se puede desactivar).
+- **Manadas en camino y dónde cruzarlas:** entre una zona y la siguiente la manada no se teletransporta: sale con el tiempo justo para llegar a la hora prevista caminando en línea recta (ritmo ajustable: lento, normal o rápido). El mapa la dibuja en su posición estimada con una flecha hacia su destino, y la ficha da esa posición y el punto de su próximo trayecto más cercano a ti, con la hora a la que pasa por ahí.
+- **Marcador en el mapa del juego** (Windows, opcional): `tools/marcador.bat` deja un programa pequeño escuchando F8. Copias un punto en la app, abres el mapa del juego y pulsas F8: el programa lee las coordenadas de la esquina inferior derecha del mapa (OCR de Windows) para calibrarse, mueve el mapa si hace falta y pone el marcador en ese punto. Ver «Marcador» más abajo.
 - **Cuándo llega la manada a donde estás:** si eliges una manada y estás en una de sus próximas zonas, la ficha dice cuánto falta en tiempo real para que llegue y a cuántos metros está ahora.
 - **Sesiones compartidas** (Supabase): el anfitrión comparte un link, y todos ven sus manadas, la misma hora, la posición de cada jugador y las marcas que hagan.
 - **App instalable (PWA):** desde Chrome o Edge, con «Instalar app» en la barra de direcciones.
@@ -32,6 +34,18 @@ Mapa companion para **theHunter: Call of the Wild** (reserva Goodnight Ranch, Te
 **Cuándo se actualizan los datos:** el juego guarda tu posición a menudo, pero las manadas (`animal_population_22`) sobre todo al salir al menú. La app toma los cambios en cuanto el juego escribe los archivos.
 
 **En multijugador cuentan las manadas del anfitrión,** no las tuyas. Usa una sesión compartida o carga el archivo del anfitrión.
+
+## Marcador
+
+Pone en el mapa del juego el punto que copiaste en la app.
+
+1. Necesitas Python 3 (`py` o `python` en la consola). La primera vez, `tools/marcador.bat` crea `tools/.venv-marcador` e instala Pillow y el puente al OCR de Windows (`requirements-marcador.txt`).
+2. Ejecuta `tools/marcador.bat` y deja la ventana abierta mientras juegas.
+3. En la app copia un punto (📋 en la ficha, o clic derecho → «Copiar coordenadas»). En el juego abre el mapa y pulsa **F8**.
+
+Opciones: `--tecla F9`, `--boton derecho` (si el juego pone el marcador con el otro botón), `--solo-mover` (no hace clic, solo deja el cursor sobre el punto: útil para la primera prueba). Ejemplo: `tools\marcador.bat --solo-mover`.
+
+El programa solo actúa al pulsar la tecla: lee la pantalla y mueve el ratón. No lee la memoria del juego ni sus archivos.
 
 ## Desarrollo
 
@@ -105,5 +119,6 @@ El mapa base sale de datos del juego (`tools/world.py`): el relieve del mapa de 
 - **Posición en vivo de los animales:** la partida solo guarda la ruta del día de cada manada, no dónde está cada animal en ese momento. Si se espantan, el mapa no lo sabe; suelen volver a su ruta en el tramo siguiente.
 - **Pelaje y Gran Uno:** la partida no los indica, así que la app no los muestra.
 - **Hora del juego:** el juego la guarda solo cuando escribe tu posición; entre guardados la app la estima a ×4. Si no coincide con la del juego, escríbela tú.
-- **Atajos de teclado globales:** una página web no puede registrarlos. Para eso habría que empaquetar la app con Tauri o Electron.
+- **Atajos de teclado globales:** una página web no puede registrarlos; el marcador (`tools/marcador.py`) es un programa aparte por eso.
+- **Posición en camino:** es una estimación (línea recta y ritmo constante). Si la ves desviada, ajusta «Ritmo en ruta» y «Llegan antes».
 - **Otras reservas:** por ahora solo Goodnight Ranch. Las demás se pueden agregar con el mismo método (otro `reserve_N` y su calibración).
