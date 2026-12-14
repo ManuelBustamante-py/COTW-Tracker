@@ -89,6 +89,8 @@ python tools/cotw_extract.py --game "C:/Program Files (x86)/Steam/steamapps/comm
 
 El script lee los paquetes del juego (`archives_win64/*.tab/.arc`) y genera `public/data/zones.json` (las áreas de aparición y las zonas de comida, bebida y descanso de cada especie, más los ríos aproximados) y `public/relief.jpg`. Se probó con el parche 9.4 y reproduce exactamente los datos incluidos. Agrega `--skip-relief` para generar solo las zonas.
 
+Los ríos reales no vienen como trazados en los archivos del juego. Se sacan de capturas de pantalla del mapa del juego (PNG, 1920×1080, con zoom, recorriendo la reserva): `python tools/rivers.py --captures CARPETA` alinea cada captura con los caminos del juego, arma un mosaico y traza el eje de cada río. Donde no hay capturas se mantienen los tramos aproximados. `cotw_extract.py` conserva los ríos al regenerar `zones.json`.
+
 El mapa base sale de datos del juego (`tools/world.py`): el relieve del mapa de alturas, los caminos de `roads_texas.blo` (se guardan como vectores en `zones.json → roads`) y los lagos de `global_lakes.blo`, recortados con el agua azul de `public/map.jpg`. Requiere numpy, scipy y pillow.
 
 ### Cómo funciona por dentro

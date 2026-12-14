@@ -193,7 +193,10 @@ function draw(){
   if(!Z)return;const sp=ui.sp,k=V.k,q=1/Math.sqrt(k),r=v=>(v*q).toFixed(2);let s='';const labels=[],obs=[];
   ov.style.setProperty('--hw',(2.6*q).toFixed(2)+'px');
   // ríos aproximados (unen zonas de bebida) y caminos reales del juego; sobre la captura del juego no hacen falta
-  if(ui.base!=='game'&&Z.riv)s+=`<g stroke="#3f86c4" stroke-width="${r(1.6)}" stroke-linecap="round" opacity=".7">${Z.riv.map(q=>`<line x1="${q[0]}" y1="${q[1]}" x2="${q[2]}" y2="${q[3]}"/>`).join('')}</g>`;
+  // ríos reales (trazados desde capturas del mapa del juego): ancho real con un mínimo visible; tramos aproximados solo donde faltan
+  if(ui.base!=='game'&&Z.rivers){const mw=1.3*q;
+    s+=`<g fill="none" stroke="#3a7fb8" stroke-linecap="round" stroke-linejoin="round">${Z.rivers.map(([w,p])=>{let d='';for(let i=0;i<p.length;i+=2)d+=(i?'L':'M')+p[i]+' '+p[i+1];return`<path d="${d}" stroke-width="${Math.max(w*.8,mw).toFixed(2)}"/>`}).join('')}</g>`}
+  if(ui.base!=='game'&&Z.riv)s+=`<g stroke="#3f86c4" stroke-width="${r(1.4)}" stroke-linecap="round" opacity=".55">${Z.riv.map(q=>`<line x1="${q[0]}" y1="${q[1]}" x2="${q[2]}" y2="${q[3]}"/>`).join('')}</g>`;
   if(ui.base!=='game'&&ui.lRoads&&Z.roads){const RS={m:[2.6,'#2a1c12',''],r:[1.8,'#3a2819',''],d:[1.5,'#3a2819',''],t:[1.2,'#3a2819',`${r(4)} ${r(3)}`]};
     for(const c of'tdrm'){const st=RS[c],ps=Z.roads.filter(q=>q[0]===c);if(!ps.length)continue;
       s+=`<g fill="none" stroke="${st[1]}" stroke-width="${r(st[0])}" stroke-linecap="round" stroke-linejoin="round" opacity=".85"${st[2]?` stroke-dasharray="${st[2]}"`:''}>${ps.map(q=>{let d='';for(let i=0;i<q[1].length;i+=2)d+=(i?'L':'M')+q[1][i]+' '+q[1][i+1];return`<path d="${d}"/>`}).join('')}</g>`}}

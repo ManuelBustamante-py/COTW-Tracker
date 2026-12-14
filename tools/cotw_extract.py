@@ -256,6 +256,10 @@ def main():
     zones['border'] = [v for p in BORDER for v in p]   # borde de la reserva en coordenadas de la imagen
     print(f'{len(roads)} caminos y {len(boxes)} cuerpos de agua')
     os.makedirs(os.path.join(a.out, 'data'), exist_ok=True)
+    zp = os.path.join(a.out, 'data', 'zones.json')
+    if os.path.exists(zp):   # los ríos reales los genera tools/rivers.py a partir de capturas: conservarlos
+        old = json.load(open(zp))
+        if 'rivers' in old: zones['rivers'], zones['riv'] = old['rivers'], old.get('riv', zones.get('riv'))
     with open(os.path.join(a.out, 'data', 'zones.json'), 'w') as f: json.dump(zones, f, separators=(',', ':'))
     print('zones.json listo:', len(zones['sp']), 'especies')
     if not a.skip_relief:
