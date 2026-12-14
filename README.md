@@ -16,7 +16,8 @@ Mapa companion para **theHunter: Call of the Wild** (reserva Goodnight Ranch, Te
 - **Navegar a un punto:** con clic derecho → «Navegar aquí», o con 🧭 en la ficha de una manada. El mapa traza una línea desde tu posición y un aviso (también en el overlay) da la distancia y el rumbo en grados, como la brújula del juego. Se actualiza cada vez que el juego guarda tu posición.
 - **Llegan antes:** las manadas no esperan a la hora oficial para moverse a su zona siguiente. Con «Llegan antes» (1 h por defecto, ajustable) el mapa las muestra en la zona siguiente con esa anticipación.
 - **Horarios comprobados con tu partida:** si cargas `found_need_zones_adf` (la lectura automática lo hace sola), la app compara la hora exacta de cada zona que descubriste en el juego con su horario y, si difiere, usa la del juego.
-- **Hora guardada por el juego:** bajo el reloj aparece la hora que guardó el juego en `playerinformation_adf`, proyectada a ahora, con un botón para ajustar el reloj a ella.
+- **Reloj automático:** cada vez que el juego guarda tu posición también guarda la hora; la app ajusta el reloj a ella y sigue avanzando ×4 (se puede desactivar).
+- **Cuándo llega la manada a donde estás:** si eliges una manada y estás en una de sus próximas zonas, la ficha dice cuánto falta en tiempo real para que llegue y a cuántos metros está ahora.
 - **Sesiones compartidas** (Supabase): el anfitrión comparte un link, y todos ven sus manadas, la misma hora, la posición de cada jugador y las marcas que hagan.
 - **App instalable (PWA):** desde Chrome o Edge, con «Instalar app» en la barra de direcciones.
 
@@ -99,6 +100,6 @@ El script lee los paquetes del juego (`archives_win64/*.tab/.arc`) y genera `pub
 
 - **Posición en vivo de los animales:** la partida solo guarda la ruta del día de cada manada, no dónde está cada animal en ese momento. Si se espantan, el mapa no lo sabe; suelen volver a su ruta en el tramo siguiente.
 - **Pelaje y Gran Uno:** la partida no los indica, así que la app no los muestra.
-- **Hora del juego:** el juego la guarda solo cuando escribe tu posición, así que la app la proyecta a ahora y te deja ajustar el reloj con ella; si no coincide con la del juego, ponla tú.
+- **Hora del juego:** el juego la guarda solo cuando escribe tu posición; entre guardados la app la estima a ×4. Si no coincide con la del juego, escríbela tú.
 - **Atajos de teclado globales:** una página web no puede registrarlos. Para eso habría que empaquetar la app con Tauri o Electron.
 - **Otras reservas:** por ahora solo Goodnight Ranch. Las demás se pueden agregar con el mismo método (otro `reserve_N` y su calibración).

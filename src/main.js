@@ -27,7 +27,7 @@ const hh=h=>{let m=Math.floor(h*60+1e-6)%1440;return String(Math.floor(m/60)).pa
 let pickCb=null,popBuf=null;
 let Z=null,save=null,player=null,gameHour=null,sel=null,playing=null;
 const K='gnr-app-v2',KM='gnr-map-v1';
-let ui={sp:'scimitar_horned_oryx',h:21.5,lHerds:1,lAll:0,lSpawn:0,lMe:1,lMarks:1,lGrid:0,lNext:1,adv:1,nav:null,sort:'best',base:'relief'};
+let ui={sp:'scimitar_horned_oryx',h:21.5,lHerds:1,lAll:0,lSpawn:0,lMe:1,lMarks:1,lGrid:0,lNext:1,adv:1,nav:null,autoClk:1,sort:'best',base:'relief'};
 try{Object.assign(ui,JSON.parse(localStorage.getItem(K)||'{}'))}catch(e){}
 let marks={m:[]};try{marks=Object.assign(marks,JSON.parse(localStorage.getItem(KM)||'{}'))}catch(e){}
 const saveUi=()=>{try{localStorage.setItem(K,JSON.stringify(ui))}catch(e){}};
@@ -146,6 +146,7 @@ async function loadFiles(files,opt={}){
       }else out.push(`No reconozco ${f.name}.`);
     }catch(e){out.push(`No pude leer ${f.name}.`)}
   }
+  autoSyncClock();
   if(!opt.keepSel)sel=null;refresh();if(ok&&!out.length)out.push('Partida cargada.');if(!opt.silent||out.length>1||!ok)msgSave(out.join(' '));return ok;
 }
 // found_need_zones_adf trae la hora exacta de cada zona que descubriste en el juego: se compara con el horario de la app
@@ -157,6 +158,10 @@ function applyFound(d){const res=(d.NZData||[]).find(r=>r.ReserveId===22);const 
       if(Math.abs(base[si][1]-a)>.01||Math.abs(base[si][2]-b)>.01){diff.push(`${SP[sp].n} ${hh(base[si][1])}–${hh(base[si][2])} → ${hh(a)}–${hh(b%24)}`);
         cur[si]=[cur[si][0],a,Math.min(b,24)];if(si>0)cur[si-1][2]=a;if(si<cur.length-1)cur[si+1][1]=Math.min(b,24)}}}
   calib={n,diff:[...new Set(diff)]};renderSched()}
+// reloj automático: cuando el juego guarda tu posición también guarda la hora (TimeOfDay); se toma si el guardado es reciente
+let lastSync=0;
+function autoSyncClock(){if(!ui.autoClk||gameHour==null||!player||player.when===lastSync)return;if(Date.now()-player.when>30*60e3)return;
+  lastSync=player.when;if(playing)$('play').click();$('live').onclick(null,{h0:gameHour,t0:player.when})}
 function msgSave(t){$('saveMsg').textContent=t}
 function msg(t){$('status').textContent=t;$('status').hidden=false;clearTimeout(msg.t);msg.t=setTimeout(()=>{$('status').hidden=true},3500)}
 $('file').onchange=e=>{loadFiles([...e.target.files]);e.target.value=''};
@@ -223,11 +228,24 @@ setInterval(updNav,5000);
 
 // ---- panels ----
 function renderClock(){const eh=effH(ui.h),adv=+ui.adv||0;if(sel!==null&&Z&&slotAt(ui.sp,eh)!==renderDetail.si)renderDetail();const sp=ui.sp,i=Z?slotAt(sp,eh):-1,sl=Z?Z.sp[sp].slots[i]:null;$('clock').textContent=hh(ui.h);$('hour').value=ui.h;const hi=$('hourIn');if(hi&&hi.ownerDocument.activeElement!==hi)hi.value=hh(ui.h);
-  const ns=sl?Z.sp[sp].slots[nextSlot(sp,i)]:null;const left=sl?wrap(sl[2]-eh):0;const dl=$('detLeft');if(dl&&sl)dl.textContent=realMin(left);renderGameClk();
+  const ns=sl?Z.sp[sp].slots[nextSlot(sp,i)]:null;const left=sl?wrap(sl[2]-eh):0;const dl=$('detLeft');if(dl&&sl)dl.textContent=realMin(left);updEta();renderGameClk();
   $('doing').innerHTML=sl?`<span class="pill" style="background:var(--${sl[0]})">${TN[sl[0]]}</span> <small>${hh(sl[1])}–${hh(sl[2])}</small>${ns?`<br><small class="mute">Luego ${TN[ns[0]].toLowerCase()}${adv?` (llegan ~${hh(wrap(ns[1]-adv))})`:''} · en ${realMin(left)} reales</small>`:''}`:''}
 // la hora que guardó el juego en playerinformation_adf, proyectada a ahora (×4); el usuario decide si usarla
 function renderGameClk(){const el=$('gameClk');if(!el)return;if(gameHour==null||!player||Date.now()-player.when>3*3600e3){el.hidden=true;return}el.hidden=false;
   const est=wrap(gameHour+(Date.now()-player.when)/1000*4/3600);$('gcTxt').innerHTML=`El juego guardó las <b>${hh(gameHour)}</b> hace ${agoTxt(player.when)}: ahora serían ≈ <b>${hh(est)}</b>.`}
+// ¿estás dentro de esta zona? (casillas de 32 m con un margen; sin forma, distancia al centro)
+function inZone(z,x,zc,m){const a=z.a,g=Z.grid;if(!g||!a||a.length<7)return Math.hypot(x-z.x,zc-z.z)<=m+60;
+  for(let i=0;i<a[6].length;i+=2){const c=a[4]+parseInt(a[6][i],36),f=a[5]+parseInt(a[6][i+1],36);const x0=g.x0+c*g.s,z0=g.z0+f*g.s;
+    const dx=Math.max(x0-x,0,x-(x0+g.s)),dz=Math.max(z0-zc,0,zc-(z0+g.s));if(Math.hypot(dx,dz)<=m)return true}return false}
+// si estás en una zona del recorrido de la manada elegida: cuánto falta (tiempo real) para que llegue y a qué distancia está
+function updEta(){const el=$('detEta');if(!el)return;const o=sel!==null?herdsOf(ui.sp)[sel]:null;if(!o||!player){el.hidden=true;return}
+  const sp=ui.sp,zi=zoneIndex(sp),sl=Z.sp[sp].slots,seq=o.g.NeedZonePathGuids,n=seq.length,adv=+ui.adv||0,eh=effH(ui.h),si=slotAt(sp,eh);if(si<0){el.hidden=true;return}
+  const cur=zi.get(seq[si]);const d=cur?Math.round(Math.hypot(cur.x-player.x,cur.z-player.z)):null;const M=50;
+  if(cur&&inZone(cur,player.x,player.z,M)){el.hidden=false;el.innerHTML=`📍 Estás en la zona donde debería estar la manada #${o.i+1} ahora (hasta ~${hh(wrap(sl[si][2]-adv))} del juego, ${realMin(wrap(sl[si][2]-eh))} reales).`;return}
+  for(let k=1;k<n;k++){const j=(si+k)%n,z=zi.get(seq[j]);if(!z||z===cur||!inZone(z,player.x,player.z,M))continue;
+    const left=wrap(sl[j][1]-adv-ui.h);el.hidden=false;
+    el.innerHTML=`📍 La manada #${o.i+1} está a <b>${realMin(left)} reales</b> de llegar a donde estás (llega ~${hh(wrap(sl[j][1]-adv))} del juego, a ${({F:'comer',D:'beber',R:'descansar'})[z.t]}) y ahora está a <b>${fmtDist(d)}</b> de ti.`;return}
+  el.hidden=false;el.innerHTML=`<span class="mute">Párate en una de sus zonas para ver cuánto falta para que llegue. Ahora está a ${fmtDist(d)} de ti.</span>`}
 function renderDetail(){
   const box=$('detail');const H=herdsOf(ui.sp);const o=sel!==null?H[sel]:null;if(!o){box.hidden=true;return}
   const sp=ui.sp,zi=zoneIndex(sp),sl=Z.sp[sp].slots,eh=effH(ui.h),adv=+ui.adv||0,si=slotAt(sp,eh);const cur=zi.get(o.g.NeedZonePathGuids[si]);
@@ -238,8 +256,10 @@ function renderDetail(){
   ${cur?`<p style="margin:8px 0 0">Ahora (${hh(sl[si][1])}–${hh(sl[si][2])}) está en <b>${fmtXZ(cur.x,cur.z)}</b> <button type="button" data-copy="${Math.round(cur.x)} ${Math.round(cur.z)}">Copiar</button> <button type="button" data-nav="${Math.round(cur.x)} ${Math.round(cur.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></p>`:''}
   ${(()=>{const ni=nextSlot(sp,si);if(ni<0||!cur)return'';const nz=zi.get(o.g.NeedZonePathGuids[ni]),t=sl[ni];if(!nz)return'';const same=nz===cur;const d=Math.round(Math.hypot(nz.x-cur.x,nz.z-cur.z));
     return`<p style="margin:6px 0 0">Luego (${hh(t[1])}–${hh(t[2])}${adv?`, llegan ~${hh(wrap(t[1]-adv))}`:''}, en <span id="detLeft">${realMin(wrap(sl[si][2]-eh))}</span> reales) <span class="pill" style="background:var(--${t[0]});font-size:12px">${TN[t[0]]}</span> ${same?'en la misma zona':`en <b>${fmtXZ(nz.x,nz.z)}</b>, a ${d} m <button type="button" data-copy="${Math.round(nz.x)} ${Math.round(nz.z)}">Copiar</button> <button type="button" data-nav="${Math.round(nz.x)} ${Math.round(nz.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button>`}</p>`})()}
+  <p id="detEta" class="eta" hidden></p>
   <table class="zt">${rows}</table>
   <details style="margin-top:8px"><summary>${o.n} ${o.n===1?'animal':'animales'} (${o.m} ♂)</summary><ul class="ani">${an}</ul></details>`;
+  updEta();
 }
 $('detail').onclick=async e=>{if(e.target.id==='detClose'){sel=null;renderHerds();draw();return}
   const nv=e.target.closest('[data-nav]');if(nv){const[x,z]=nv.dataset.nav.split(' ').map(Number);setNav(x,z);return}
@@ -274,6 +294,7 @@ $('hour').oninput=e=>setHour(+e.target.value);
 $('hourIn').onchange=e=>{const m=/^(\d{1,2}):(\d{2})/.exec(e.target.value);if(m)setHour(+m[1]+ +m[2]/60)};
 let live=null,liveT=null,lastSlot=-1;
 $('adv').value=String(+ui.adv||0);$('adv').onchange=e=>{ui.adv=+e.target.value;saveUi();refresh()};
+$('autoClk').checked=!!ui.autoClk;$('autoClk').onchange=e=>{ui.autoClk=e.target.checked?1:0;saveUi();if(ui.autoClk){lastSync=0;autoSyncClock()}};
 $('useGameClk').onclick=()=>{if(gameHour==null||!player)return;if(playing)$('play').click();$('live').onclick(null,{h0:gameHour,t0:player.when});msg('Reloj ajustado a la hora guardada por el juego')};
 $('navb').onclick=e=>{if(e.target.closest('[data-navoff]'))clearNav()};
 function tickLive(){if(!live)return;ui.h=((live.h0+(Date.now()-live.t0)/1000*4/3600)%24+24)%24;renderClock();const si=slotAt(ui.sp,effH(ui.h));if(si!==lastSlot){lastSlot=si;draw()}}
