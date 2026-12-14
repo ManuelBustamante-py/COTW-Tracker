@@ -38,15 +38,24 @@ $('sp').innerHTML=Object.entries(SP).sort((a,b)=>a[1].n.localeCompare(b[1].n)).m
 // ---- map view ----
 const vp=$('vp'),world=$('world'),ov=$('ov');
 const V={k:1,x:0,y:0};
-const apply=()=>{world.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.k})`;draw()};
-function fit(){const w=vp.clientWidth,h=vp.clientHeight;if(!w||!h)return;V.k=Math.min(w/1058,h/939);V.x=(w-1058*V.k)/2;V.y=(h-939*V.k)/2;V.user=0;apply()}
-function zoomAt(f,cx,cy){V.user=1;const k=Math.max(0.3,Math.min(12,V.k*f));f=k/V.k;V.x=cx-(cx-V.x)*f;V.y=cy-(cy-V.y)*f;V.k=k;apply()}
+// el fondo (relief_bg.jpg) cubre el encuadre 1058x939 más PAD px por lado: no dejar ver más allá de él
+const PAD=270,BX=[102,940],BY=[20,890];
+const bgOn=()=>ui.base!=='game';
+const minK=()=>bgOn()?Math.max(vp.clientWidth/(1058+2*PAD),vp.clientHeight/(939+2*PAD)):0.3;
+function clampView(){if(!bgOn())return;const w=vp.clientWidth,h=vp.clientHeight,k=V.k;
+  const cl=(p,lo,hi,mid)=>lo>hi?mid:Math.min(hi,Math.max(lo,p));
+  V.x=cl(V.x,w-(1058+PAD)*k,PAD*k,(w-1058*k)/2);V.y=cl(V.y,h-(939+PAD)*k,PAD*k,(h-939*k)/2)}
+const apply=()=>{clampView();world.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.k})`;draw()};
+// encuadra la reserva (su borde), no la imagen completa, para que ocupe todo el espacio posible
+function fit(){const w=vp.clientWidth,h=vp.clientHeight;if(!w||!h)return;const m=14,bw=BX[1]-BX[0]+2*m,bh=BY[1]-BY[0]+2*m;
+  V.k=Math.max(minK(),Math.min(w/bw,h/bh));V.x=w/2-(BX[0]+BX[1])/2*V.k;V.y=h/2-(BY[0]+BY[1])/2*V.k;V.user=0;apply()}
+function zoomAt(f,cx,cy){V.user=1;const k=Math.max(minK(),Math.min(12,V.k*f));f=k/V.k;V.x=cx-(cx-V.x)*f;V.y=cy-(cy-V.y)*f;V.k=k;apply()}
 vp.addEventListener('wheel',e=>{e.preventDefault();const r=vp.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*0.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
 const ptrs=new Map();let pinch=null,moved=0,addMode=false;
 vp.addEventListener('pointerdown',e=>{if(e.button===2||e.target.closest('.zb,.ctx,.navb'))return;closeCtx();vp.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=0;vp.classList.add('grab');if(ptrs.size===2){const[a,b]=[...ptrs.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y)}}});
 vp.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
   if(ptrs.size===2&&pinch){const[a,b]=[...ptrs.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);const r=vp.getBoundingClientRect();zoomAt(d/pinch.d,(a.x+b.x)/2-r.left,(a.y+b.y)/2-r.top);pinch.d=d;moved+=10;return}
-  moved+=Math.abs(dx)+Math.abs(dy);if(moved>6)V.user=1;V.x+=dx;V.y+=dy;world.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.k})`});
+  moved+=Math.abs(dx)+Math.abs(dy);if(moved>6)V.user=1;V.x+=dx;V.y+=dy;clampView();world.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.k})`});
 vp.addEventListener('pointermove',e=>{if(!Z)return;const r=vp.getBoundingClientRect();const[x,z]=toWorld((e.clientX-r.left-V.x)/V.k,(e.clientY-r.top-V.y)/V.k);let t=fmtXZ(x,z);if(measMode&&meas&&meas.length===1){const d=Math.hypot(x-meas[0][0],z-meas[0][1]);t+=` · ${Math.round(d)} m`}$('coord').textContent=t});
 vp.addEventListener('pointerup',e=>{if(e.button===2||e.target.closest('.ctx,.navb'))return;ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;vp.classList.remove('grab');
   if(moved<6&&!e.target.closest('.zb')){const r=vp.getBoundingClientRect();const ix=(e.clientX-r.left-V.x)/V.k,iy=(e.clientY-r.top-V.y)/V.k;
@@ -292,7 +301,7 @@ function refresh(){renderClock();renderHerds();renderTrophies();draw();
 // ---- controls ----
 const bindChk=id=>{$(id).checked=!!ui[id];$(id).onchange=e=>{ui[id]=e.target.checked?1:0;saveUi();draw()}};
 ['lHerds','lNext','lRoads','lAll','lSpawn','lMe','lMarks','lGrid'].forEach(bindChk);
-const applyBase=()=>{$('base').value=ui.base;$('map').style.display=ui.base==='relief'?'none':'';$('map').style.opacity=ui.base==='mix'?'.5':'1';$('relief').style.display=ui.base==='game'?'none':''};
+const applyBase=()=>{$('base').value=ui.base;$('map').style.display=ui.base==='relief'?'none':'';$('map').style.opacity=ui.base==='mix'?'.5':'1';$('relief').style.display=$('reliefBg').style.display=ui.base==='game'?'none':'';if(Z)apply()};
 $('base').onchange=e=>{ui.base=e.target.value;saveUi();applyBase();draw()};applyBase();
 $('sp').value=ui.sp;$('sp').onchange=e=>{ui.sp=e.target.value;sel=null;saveUi();refresh()};
 $('sort').value=ui.sort;$('sort').onchange=e=>{ui.sort=e.target.value;saveUi();renderHerds()};

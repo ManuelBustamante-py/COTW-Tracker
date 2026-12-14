@@ -64,6 +64,7 @@ aside{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;pad
 #vp.grab{cursor:grabbing}#vp.add{cursor:crosshair}
 #world{position:absolute;left:0;top:0;width:1058px;height:939px;transform-origin:0 0}
 #world img,#world svg{position:absolute;inset:0;width:1058px;height:939px}
+#world #reliefBg{inset:auto;left:-270px;top:-270px;width:1598px;height:1479px;max-width:none}
 #ov text{font:700 11px "Public Sans",sans-serif;paint-order:stroke;stroke:#000;stroke-width:var(--hw,3px);stroke-linejoin:round;fill:#fff;pointer-events:none}
 #ov text.dia{fill:var(--gold)}
 .glass{background:#120e0bd9;color:#fff;border:1px solid #ffffff1f;border-radius:10px;backdrop-filter:blur(6px);box-shadow:0 4px 16px #0006}
@@ -168,7 +169,7 @@ body.ovm #detail .zt,body.ovm #detail details{display:none}body.ovm #detail h3{f
 <div id="ovBar"><span class="t">Goodnight Ranch</span></div>
 <main class="app">
   <section>
-    <div id="vp"><div id="world"><img id="relief" src="/relief.jpg" alt="Mapa de Goodnight Ranch" draggable="false"><img id="map" src="/map.jpg" alt="Captura del mapa del juego" draggable="false"><svg id="ov" viewBox="0 0 1058 939"></svg></div>
+    <div id="vp"><div id="world"><img id="reliefBg" src="/relief_bg.jpg" alt="" aria-hidden="true" draggable="false"><img id="relief" src="/relief.jpg" alt="Mapa de Goodnight Ranch" draggable="false"><img id="map" src="/map.jpg" alt="Captura del mapa del juego" draggable="false"><svg id="ov" viewBox="0 0 1058 939"></svg></div>
       <div class="zb glass"><button type="button" id="zin" aria-label="Acercar" title="Acercar">+</button><button type="button" id="zout" aria-label="Alejar" title="Alejar">−</button><button type="button" id="zfit" aria-label="Ver toda la reserva" title="Ver toda la reserva" style="font-size:15px">⤢</button></div>
       <div class="status glass" id="status">Cargando zonas…</div>
       <div class="navb glass" id="navb" hidden></div>

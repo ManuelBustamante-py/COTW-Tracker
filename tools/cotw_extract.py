@@ -47,6 +47,8 @@ SEQUENCE = {'fallow_deer': 'RRFDRFR', 'rio_grande_turkey': 'RFFRFFR', 'prong_hor
             'desert_bighorn_sheep': 'RFRDFFR', 'axis_deer': 'RDFFRRRF', 'plains_bison': 'RFDRFR', 'whitetail_deer': 'RFDRFFR'}
 # Calibración mundo -> imagen del mapa (1058x939), ajustada con los lagos y ríos del mapa del juego
 CAL = {'x0': -11650, 'z0': 5044, 'sx': 0.10325, 'sz': 0.10275, 'ox': 102.0, 'oz': 50.5, 'W': 1058, 'H': 939}
+# Margen del fondo alrededor del encuadre (px del mapa); el mapa de alturas llega a ~387 px a la izquierda y ~276 abajo
+PAD = 270
 # Borde de la reserva en coordenadas de la imagen
 BORDER = [(200, 20), (355, 65), (440, 265), (480, 112), (607, 42), (748, 95), (797, 168), (810, 45), (925, 48), (940, 110),
           (940, 890), (102, 887), (105, 605), (195, 520), (150, 450), (145, 372), (118, 350), (105, 225), (172, 243), (205, 188), (158, 97)]
@@ -252,7 +254,10 @@ def main():
         if hm is None: print('No encontré el mapa de alturas; se mantiene el relieve anterior.')
         else:
             lakes = world.lake_mask(os.path.join(a.out, 'map.jpg'), boxes, to_img)
-            world.render_map(hm, lakes, BORDER, CAL, os.path.join(a.out, 'relief.jpg')); print('relief.jpg listo')
+            rng = world.render_map(hm, lakes, BORDER, CAL, os.path.join(a.out, 'relief.jpg')); print('relief.jpg listo')
+            # fondo que llena la pantalla alrededor del mapa (margen limitado por la cobertura del mapa de alturas)
+            world.render_map(hm, lakes, BORDER, CAL, os.path.join(a.out, 'relief_bg.jpg'), S=1, pad=PAD, rng=rng, quality=74)
+            print('relief_bg.jpg listo')
 
 
 if __name__ == '__main__':

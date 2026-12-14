@@ -87,11 +87,14 @@ def lake_mask(map_jpg, boxes, to_img):
     return ndimage.binary_fill_holes(keep)
 
 
-def render_map(hm, lakes, border, cal, path, S=3):
-    """Mapa base: relieve en tonos cálidos con sombreado, curvas de nivel, lagos y borde con halo."""
-    W, H = cal['W'] * S, cal['H'] * S
+def render_map(hm, lakes, border, cal, path, S=3, pad=0, rng=None, quality=84):
+    """Mapa base: relieve en tonos cálidos con sombreado, curvas de nivel, lagos y borde de la reserva.
+    pad: margen extra (px del mapa) alrededor del encuadre 1058x939, para el fondo que llena la pantalla.
+    rng: rango de alturas (lo, hi) para que el fondo y el mapa principal usen los mismos colores. Devuelve el rango."""
+    W0, H0 = cal['W'], cal['H']
+    W, H = round((W0 + 2 * pad) * S), round((H0 + 2 * pad) * S)
     hm = ndimage.gaussian_filter(hm.astype(np.float32), 1.6)
-    u = (np.arange(W) + .5) / S; v = (np.arange(H) + .5) / S
+    u = (np.arange(W) + .5) / S - pad; v = (np.arange(H) + .5) / S - pad
     x = cal['x0'] + (u - cal['ox']) / cal['sx']; z = cal['z0'] + (v - cal['oz']) / cal['sz']
     X, Z = np.meshgrid((x + 16384) / 16, (z + 16384) / 16)
     h = ndimage.map_coordinates(hm, [Z - .5, X - .5], order=3, mode='nearest')
@@ -99,7 +102,7 @@ def render_map(hm, lakes, border, cal, path, S=3):
     az, alt = np.radians(315), np.radians(42)
     slope = np.arctan(np.hypot(gx, gy)); aspect = np.arctan2(-gx, gy)
     hs = np.clip(np.sin(alt) * np.cos(slope) + np.cos(alt) * np.sin(slope) * np.cos(az - aspect), 0, 1)
-    lo, hi = np.percentile(h, 2), np.percentile(h, 99.7); t = np.clip((h - lo) / (hi - lo), 0, 1)
+    lo, hi = rng or (np.percentile(h, 2), np.percentile(h, 99.7)); t = np.clip((h - lo) / (hi - lo), 0, 1)
     # llanos claros (durazno) → lomas anaranjadas → cerros rojizos
     stops = np.array([[0, .90, .70, .52], [.25, .88, .62, .42], [.5, .84, .52, .33], [.75, .72, .40, .26], [1, .62, .34, .24]])
     col = np.stack([np.interp(t, stops[:, 0], stops[:, k]) for k in (1, 2, 3)], -1)
@@ -107,19 +110,22 @@ def render_map(hm, lakes, border, cal, path, S=3):
     lev = np.floor(t * 30)
     edge = (np.abs(np.diff(lev, axis=0, prepend=lev[:1])) > 0) | (np.abs(np.diff(lev, axis=1, prepend=lev[:, :1])) > 0)
     img[edge] *= 0.88
-    # lagos: máscara de la captura (≈10 m/px) suavizada y escalada
-    L = ndimage.gaussian_filter(np.asarray(Image.fromarray(lakes.astype(np.uint8) * 255).resize((W, H), Image.BILINEAR), float), S * .8) > 127
+    # lagos: máscara de la captura (≈10 m/px) suavizada y escalada, solo dentro del encuadre
+    lk = np.zeros((H, W)); p = round(pad * S)
+    lk[p:p + round(H0 * S), p:p + round(W0 * S)] = np.asarray(Image.fromarray(lakes.astype(np.uint8) * 255).resize((round(W0 * S), round(H0 * S)), Image.BILINEAR), float)
+    L = ndimage.gaussian_filter(lk, S * .8) > 127
     shore = L & ~ndimage.binary_erosion(L, iterations=2)
     img[L] = [.25, .45, .60]; img[shore] = [.17, .32, .45]
     im = Image.fromarray((img * 255).astype('uint8'))
-    # fuera de la reserva: el terreno sigue, oscurecido, con un halo cálido junto al borde y
-    # desvanecido hacia los extremos de la imagen, como el mapa del juego
-    mask = Image.new('L', (W, H), 0); ImageDraw.Draw(mask).polygon([(a * S, b * S) for a, b in border], fill=255)
+    # fuera de la reserva: el terreno sigue, oscurecido, con un halo cálido junto al borde
+    poly = [((a + pad) * S, (b + pad) * S) for a, b in border]
+    mask = Image.new('L', (W, H), 0); ImageDraw.Draw(mask).polygon(poly, fill=255)
     M = np.asarray(mask) > 0
     d = ndimage.distance_transform_edt(~M) / S                      # distancia al borde, en px del mapa
-    yy, xx = np.mgrid[0:H, 0:W]
-    edge = np.minimum.reduce([xx, W - 1 - xx, yy, H - 1 - yy]) / S  # distancia al extremo de la imagen
-    f = (0.42 + 0.16 * np.exp(-d / 25)) * np.clip(edge / 45, 0, 1) ** 0.8
+    f = 0.42 + 0.16 * np.exp(-d / 25)
+    if pad:  # el fondo se desvanece solo en sus extremos, lejos de la reserva
+        yy, xx = np.mgrid[0:H, 0:W]
+        f = f * np.clip(np.minimum.reduce([xx, W - 1 - xx, yy, H - 1 - yy]) / S / 90, 0, 1) ** 0.8
     grey = img.mean(-1, keepdims=True)
     outside = (img * 0.75 + grey * 0.25) * f[..., None]
     glow = np.exp(-d / 7)[..., None] * 0.18 * np.array([.47, .27, .14])
@@ -127,5 +133,6 @@ def render_map(hm, lakes, border, cal, path, S=3):
     outside = np.clip(dark + outside + glow, 0, 1)
     halo = Image.fromarray((outside * 255).astype('uint8'))
     out = Image.composite(im, halo, mask.filter(ImageFilter.GaussianBlur(2)))
-    ImageDraw.Draw(out).line([(a * S, b * S) for a, b in border + [border[0]]], fill=(255, 232, 205), width=4, joint='curve')
-    out.save(path, quality=84, optimize=True)
+    ImageDraw.Draw(out).line(poly + [poly[0]], fill=(255, 232, 205), width=max(2, round(4 * S / 3)), joint='curve')
+    out.save(path, quality=quality, optimize=True)
+    return lo, hi
