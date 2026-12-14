@@ -43,12 +43,12 @@ function fit(){const w=vp.clientWidth,h=vp.clientHeight;V.k=Math.min(w/1058,h/93
 function zoomAt(f,cx,cy){const k=Math.max(0.3,Math.min(12,V.k*f));f=k/V.k;V.x=cx-(cx-V.x)*f;V.y=cy-(cy-V.y)*f;V.k=k;apply()}
 vp.addEventListener('wheel',e=>{e.preventDefault();const r=vp.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*0.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
 const ptrs=new Map();let pinch=null,moved=0,addMode=false;
-vp.addEventListener('pointerdown',e=>{if(e.target.closest('.zb'))return;vp.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=0;vp.classList.add('grab');if(ptrs.size===2){const[a,b]=[...ptrs.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y)}}});
+vp.addEventListener('pointerdown',e=>{if(e.button===2||e.target.closest('.zb,.ctx'))return;closeCtx();vp.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=0;vp.classList.add('grab');if(ptrs.size===2){const[a,b]=[...ptrs.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y)}}});
 vp.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
   if(ptrs.size===2&&pinch){const[a,b]=[...ptrs.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);const r=vp.getBoundingClientRect();zoomAt(d/pinch.d,(a.x+b.x)/2-r.left,(a.y+b.y)/2-r.top);pinch.d=d;moved+=10;return}
   moved+=Math.abs(dx)+Math.abs(dy);V.x+=dx;V.y+=dy;world.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.k})`});
 vp.addEventListener('pointermove',e=>{if(!Z)return;const r=vp.getBoundingClientRect();const[x,z]=toWorld((e.clientX-r.left-V.x)/V.k,(e.clientY-r.top-V.y)/V.k);let t=fmtXZ(x,z);if(measMode&&meas&&meas.length===1){const d=Math.hypot(x-meas[0][0],z-meas[0][1]);t+=` · ${Math.round(d)} m`}$('coord').textContent=t});
-vp.addEventListener('pointerup',e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;vp.classList.remove('grab');
+vp.addEventListener('pointerup',e=>{if(e.button===2||e.target.closest('.ctx'))return;ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;vp.classList.remove('grab');
   if(moved<6&&!e.target.closest('.zb')){const r=vp.getBoundingClientRect();const ix=(e.clientX-r.left-V.x)/V.k,iy=(e.clientY-r.top-V.y)/V.k;
     const hit=vp.ownerDocument.elementFromPoint(e.clientX,e.clientY)||vp;const herdEl=hit.closest('[data-h]'),mkEl=hit.closest('[data-mk]');
     if(pickCb){const cb=pickCb;pickCb=null;vp.classList.remove('add');cb(toWorld(ix,iy))}
@@ -58,6 +58,21 @@ vp.addEventListener('pointerup',e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)pinc
     else if(mkEl){const id=mkEl.dataset.mk;const m=marks.m.find(m=>m.id===id);if(m&&window.confirmDel!==id){window.confirmDel=id;msg('Toca de nuevo el punto para borrarlo')}else{marks.m=marks.m.filter(m=>m.id!==id);saveMarks();draw()}}
     else if(sel!==null){sel=null;renderHerds();draw()}}
   moved=0});
+// clic derecho (o pulsación larga): menú para copiar las coordenadas de ese punto
+let ctxEl=null;
+function closeCtx(){if(ctxEl){ctxEl.remove();ctxEl=null}}
+vp.addEventListener('contextmenu',e=>{if(!Z||e.target.closest('.zb'))return;e.preventDefault();closeCtx();
+  const r=vp.getBoundingClientRect();const[x,z]=toWorld((e.clientX-r.left-V.x)/V.k,(e.clientY-r.top-V.y)/V.k);const X=Math.round(x),Zc=Math.round(z),txt=`X ${X}, Z ${Zc}`;
+  const d=player?Math.round(Math.hypot(x-player.x,z-player.z)):null;
+  const el=vp.ownerDocument.createElement('div');el.className='ctx';el.setAttribute('role','menu');
+  el.innerHTML=`<div class="ctxT">${txt}${d!==null?`<small> · a ${d} m de ti</small>`:''}</div><button type="button" role="menuitem">📋 Copiar coordenadas</button>`;
+  vp.appendChild(el);ctxEl=el;
+  const w=el.offsetWidth,h=el.offsetHeight;el.style.left=Math.max(4,Math.min(e.clientX-r.left,vp.clientWidth-w-4))+'px';el.style.top=Math.max(4,Math.min(e.clientY-r.top,vp.clientHeight-h-4))+'px';
+  const b=el.querySelector('button');b.focus();
+  b.onclick=async()=>{try{await vp.ownerDocument.defaultView.navigator.clipboard.writeText(txt);b.textContent='✓ Copiado'}catch(err){$('gx').value=X;$('gz').value=Zc;b.textContent='Puesto en «Ir a coordenadas»'}setTimeout(closeCtx,900)};
+  el.onkeydown=ev=>{if(ev.key==='Escape')closeCtx()}});
+vp.addEventListener('wheel',closeCtx,{passive:true});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCtx()});
 $('zin').onclick=()=>zoomAt(1.5,vp.clientWidth/2,vp.clientHeight/2);
 $('zout').onclick=()=>zoomAt(1/1.5,vp.clientWidth/2,vp.clientHeight/2);
 $('zfit').onclick=fit;

@@ -49,6 +49,9 @@ header nav a{color:#fff;font-weight:600}
 @media(max-width:980px){.app{grid-template-columns:minmax(0,1fr)}}
 #vp{position:relative;width:100%;height:min(78vh,860px);min-height:420px;background:#0d0a07;border-radius:10px;overflow:hidden;touch-action:none;user-select:none;cursor:grab;border:1px solid var(--line)}
 #vp.grab{cursor:grabbing}#vp.add{cursor:crosshair}
+.ctx{position:absolute;z-index:20;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px #0008;padding:6px;min-width:190px;cursor:default;font-size:14px}
+.ctx .ctxT{padding:4px 6px 6px;font-weight:600;white-space:nowrap}.ctx .ctxT small{font-weight:400;color:var(--mute)}
+.ctx button{display:block;width:100%;text-align:left}
 #world{position:absolute;left:0;top:0;width:1058px;height:939px;transform-origin:0 0}
 #world img,#world svg{position:absolute;inset:0;width:1058px;height:939px}
 #ov text{font:700 11px "Public Sans",sans-serif;paint-order:stroke;stroke:#000;stroke-width:3px;fill:#fff;pointer-events:none}
