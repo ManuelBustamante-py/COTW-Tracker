@@ -49,9 +49,17 @@ SEQUENCE = {'fallow_deer': 'RRFDRFR', 'rio_grande_turkey': 'RFFRFFR', 'prong_hor
 CAL = {'x0': -11650, 'z0': 5044, 'sx': 0.10325, 'sz': 0.10275, 'ox': 102.0, 'oz': 50.5, 'W': 1058, 'H': 939}
 # Margen del fondo alrededor del encuadre (px del mapa); el mapa de alturas llega a ~387 px a la izquierda y ~276 abajo
 PAD = 270
-# Borde de la reserva en coordenadas de la imagen
-BORDER = [(200, 20), (355, 65), (440, 265), (480, 112), (607, 42), (748, 95), (797, 168), (810, 45), (925, 48), (940, 110),
-          (940, 890), (102, 887), (105, 605), (195, 520), (150, 450), (145, 372), (118, 350), (105, 225), (172, 243), (205, 188), (158, 97)]
+# Borde de la reserva en coordenadas de la imagen, ajustado a la línea del borde de la captura del mapa del juego
+BORDER = [(200.1, 21.6), (203.9, 21.6), (336.9, 59.2), (351, 63.6), (354.9, 66.4), (407.6, 167.3), (440, 262.6),
+          (442.9, 257.2), (477.3, 120), (480, 113.7), (603.6, 42.9), (612.1, 42.9), (744.6, 91.8), (749.4, 96.4),
+          (796.2, 165.9), (809.1, 48), (811.1, 44.7), (814.9, 43.1), (822, 43), (918, 47), (925.1, 49.1),
+          (928.1, 54.8), (941.7, 115.9), (941, 202), (940, 211.1), (940, 350), (939, 359), (939, 583.9),
+          (927.2, 678.2), (937.2, 825.3), (941, 884), (939.8, 888.4), (936.9, 890), (846, 887), (106, 887),
+          (102.1, 885.3), (101, 882), (101, 866), (107.7, 607.4), (111.1, 600.9), (191, 524), (193.2, 519),
+          (191.1, 513.9), (151, 450.8), (143.1, 373), (113.3, 357.7), (106.8, 348), (103, 339), (106, 226.9),
+          (108.1, 225.1), (113.3, 225.3), (160.9, 240.1), (170.2, 241.6), (173.4, 238.4), (202.3, 192), (203.7, 186.8),
+          (203.1, 183.7), (185.2, 137), (179.2, 126.6), (159.9, 99.8), (158.3, 94.7), (167.1, 64.7), (171, 56.8),
+          (196.8, 23.4)]
 
 
 # ---------------- archivos .tab/.arc ----------------
@@ -245,6 +253,7 @@ def main():
     boxes, roads = world.world_objects(ar)
     # caminos en coordenadas de la imagen: [clase, [u0, v0, u1, v1, ...]]  (m principal, d tierra, r rancho, t sendero)
     zones['roads'] = [[c, [round(v, 1) for x, z in pts for v in to_img(x, z)]] for c, pts in roads]
+    zones['border'] = [v for p in BORDER for v in p]   # borde de la reserva en coordenadas de la imagen
     print(f'{len(roads)} caminos y {len(boxes)} cuerpos de agua')
     os.makedirs(os.path.join(a.out, 'data'), exist_ok=True)
     with open(os.path.join(a.out, 'data', 'zones.json'), 'w') as f: json.dump(zones, f, separators=(',', ':'))

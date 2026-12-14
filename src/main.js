@@ -197,6 +197,9 @@ function draw(){
   if(ui.base!=='game'&&ui.lRoads&&Z.roads){const RS={m:[2.6,'#2a1c12',''],r:[1.8,'#3a2819',''],d:[1.5,'#3a2819',''],t:[1.2,'#3a2819',`${r(4)} ${r(3)}`]};
     for(const c of'tdrm'){const st=RS[c],ps=Z.roads.filter(q=>q[0]===c);if(!ps.length)continue;
       s+=`<g fill="none" stroke="${st[1]}" stroke-width="${r(st[0])}" stroke-linecap="round" stroke-linejoin="round" opacity=".85"${st[2]?` stroke-dasharray="${st[2]}"`:''}>${ps.map(q=>{let d='';for(let i=0;i<q[1].length;i+=2)d+=(i?'L':'M')+q[1][i]+' '+q[1][i+1];return`<path d="${d}"/>`}).join('')}</g>`}}
+  // borde de la reserva: sombra oscura + línea clara, en vectores para que se vea nítido a cualquier zoom
+  if(Z.border){const b=Z.border,pts=b.map((v,i)=>i%2?v+' ':v+',').join('');
+    s+=`<g fill="none" stroke-linejoin="round" pointer-events="none"><polygon points="${pts}" stroke="#000" stroke-opacity=".6" stroke-width="${r(6)}"/><polygon points="${pts}" stroke="#f6e2c8" stroke-width="${r(2)}"/></g>`}
   if(ui.lSpawn)for(const a of Z.sp[sp].S){const[x1,y1]=toImg(a[1]-a[3]/2,a[2]-a[4]/2),[x2,y2]=toImg(a[1]+a[3]/2,a[2]+a[4]/2);s+=`<rect x="${x1}" y="${y1}" width="${x2-x1}" height="${y2-y1}" fill="#ffffff14" stroke="#fff" stroke-dasharray="4 3" stroke-width="${r(1.2)}"/>`}
   const eh=effH(ui.h),si=slotAt(sp,eh),st=Z.sp[sp].slots[si];
   if(ui.lAll&&st){for(const a of Z.sp[sp][st[0]]){const[x,y]=toImg(a[1],a[2]);s+=`<circle cx="${x}" cy="${y}" r="${r(2.4)}" fill="var(--${st[0]})" opacity=".55"/>`}}

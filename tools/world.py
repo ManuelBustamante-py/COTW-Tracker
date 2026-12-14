@@ -117,22 +117,21 @@ def render_map(hm, lakes, border, cal, path, S=3, pad=0, rng=None, quality=84):
     shore = L & ~ndimage.binary_erosion(L, iterations=2)
     img[L] = [.25, .45, .60]; img[shore] = [.17, .32, .45]
     im = Image.fromarray((img * 255).astype('uint8'))
-    # fuera de la reserva: el terreno sigue, oscurecido, con un halo cálido junto al borde
+    # fuera de la reserva: el terreno sigue, oscurecido y algo desaturado, con una sombra corta junto al borde
+    # que despega la reserva del fondo. La línea del borde la dibuja la app en vectores (nítida a cualquier zoom).
     poly = [((a + pad) * S, (b + pad) * S) for a, b in border]
     mask = Image.new('L', (W, H), 0); ImageDraw.Draw(mask).polygon(poly, fill=255)
     M = np.asarray(mask) > 0
     d = ndimage.distance_transform_edt(~M) / S                      # distancia al borde, en px del mapa
-    f = 0.42 + 0.16 * np.exp(-d / 25)
+    f = 0.31 * (1 - 0.5 * np.exp(-d / 6))
     if pad:  # el fondo se desvanece solo en sus extremos, lejos de la reserva
         yy, xx = np.mgrid[0:H, 0:W]
         f = f * np.clip(np.minimum.reduce([xx, W - 1 - xx, yy, H - 1 - yy]) / S / 90, 0, 1) ** 0.8
     grey = img.mean(-1, keepdims=True)
-    outside = (img * 0.75 + grey * 0.25) * f[..., None]
-    glow = np.exp(-d / 7)[..., None] * 0.18 * np.array([.47, .27, .14])
+    outside = (img * 0.5 + grey * 0.5) * f[..., None]
     dark = np.array([12, 9, 7]) / 255
-    outside = np.clip(dark + outside + glow, 0, 1)
+    outside = np.clip(dark + outside, 0, 1)
     halo = Image.fromarray((outside * 255).astype('uint8'))
-    out = Image.composite(im, halo, mask.filter(ImageFilter.GaussianBlur(2)))
-    ImageDraw.Draw(out).line(poly + [poly[0]], fill=(255, 232, 205), width=max(2, round(4 * S / 3)), joint='curve')
+    out = Image.composite(im, halo, mask.filter(ImageFilter.GaussianBlur(S * .6)))
     out.save(path, quality=quality, optimize=True)
     return lo, hi
