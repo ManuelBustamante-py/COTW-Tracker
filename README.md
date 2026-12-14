@@ -53,7 +53,7 @@ src/folder.js         lectura automática de la carpeta (File System Access API)
 src/pip.js            overlay siempre encima (Document Picture-in-Picture)
 src/session.js        sesiones compartidas (Supabase Realtime)
 public/data/zones.json  zonas y áreas de Goodnight Ranch extraídas del juego
-public/relief.jpg     relieve generado con el mapa de alturas del juego
+public/relief.jpg     mapa base: relieve, lagos y borde, generado con datos del juego
 public/map.jpg        captura del mapa del juego
 tools/                scripts en Python para regenerar los datos
 ```
@@ -88,6 +88,8 @@ python tools/cotw_extract.py --game "C:/Program Files (x86)/Steam/steamapps/comm
 ```
 
 El script lee los paquetes del juego (`archives_win64/*.tab/.arc`) y genera `public/data/zones.json` (las áreas de aparición y las zonas de comida, bebida y descanso de cada especie, más los ríos aproximados) y `public/relief.jpg`. Se probó con el parche 9.4 y reproduce exactamente los datos incluidos. Agrega `--skip-relief` para generar solo las zonas.
+
+El mapa base sale de datos del juego (`tools/world.py`): el relieve del mapa de alturas, los caminos de `roads_texas.blo` (se guardan como vectores en `zones.json → roads`) y los lagos de `global_lakes.blo`, recortados con el agua azul de `public/map.jpg`. Requiere numpy, scipy y pillow.
 
 ### Cómo funciona por dentro
 

@@ -27,7 +27,7 @@ const hh=h=>{let m=Math.floor(h*60+1e-6)%1440;return String(Math.floor(m/60)).pa
 let pickCb=null,popBuf=null;
 let Z=null,save=null,player=null,gameHour=null,sel=null,playing=null;
 const K='gnr-app-v2',KM='gnr-map-v1';
-let ui={sp:'scimitar_horned_oryx',h:21.5,lHerds:1,lAll:0,lSpawn:0,lMe:1,lMarks:1,lGrid:0,lNext:1,adv:1,nav:null,autoClk:1,sort:'best',base:'relief'};
+let ui={sp:'scimitar_horned_oryx',h:21.5,lHerds:1,lAll:0,lSpawn:0,lMe:1,lMarks:1,lGrid:0,lNext:1,lRoads:1,adv:1,nav:null,autoClk:1,sort:'best',base:'relief'};
 try{Object.assign(ui,JSON.parse(localStorage.getItem(K)||'{}'))}catch(e){}
 let marks={m:[]};try{marks=Object.assign(marks,JSON.parse(localStorage.getItem(KM)||'{}'))}catch(e){}
 const saveUi=()=>{try{localStorage.setItem(K,JSON.stringify(ui))}catch(e){}};
@@ -179,7 +179,11 @@ async function restore(){const d=await dbp;if(!d)return;const get=k=>new Promise
 function draw(){
   if(!Z)return;const sp=ui.sp,k=V.k,q=1/Math.sqrt(k),r=v=>(v*q).toFixed(2);let s='';const labels=[],obs=[];
   ov.style.setProperty('--hw',(2.6*q).toFixed(2)+'px');
-  if(ui.base!=='game'&&Z.riv)s+=`<g stroke="#4c9be0" stroke-width="${r(2.2)}" stroke-linecap="round" opacity=".9">${Z.riv.map(q=>`<line x1="${q[0]}" y1="${q[1]}" x2="${q[2]}" y2="${q[3]}"/>`).join('')}</g>`;
+  // ríos aproximados (unen zonas de bebida) y caminos reales del juego; sobre la captura del juego no hacen falta
+  if(ui.base!=='game'&&Z.riv)s+=`<g stroke="#3f86c4" stroke-width="${r(1.6)}" stroke-linecap="round" opacity=".7">${Z.riv.map(q=>`<line x1="${q[0]}" y1="${q[1]}" x2="${q[2]}" y2="${q[3]}"/>`).join('')}</g>`;
+  if(ui.base!=='game'&&ui.lRoads&&Z.roads){const RS={m:[2.6,'#2a1c12',''],r:[1.8,'#3a2819',''],d:[1.5,'#3a2819',''],t:[1.2,'#3a2819',`${r(4)} ${r(3)}`]};
+    for(const c of'tdrm'){const st=RS[c],ps=Z.roads.filter(q=>q[0]===c);if(!ps.length)continue;
+      s+=`<g fill="none" stroke="${st[1]}" stroke-width="${r(st[0])}" stroke-linecap="round" stroke-linejoin="round" opacity=".85"${st[2]?` stroke-dasharray="${st[2]}"`:''}>${ps.map(q=>{let d='';for(let i=0;i<q[1].length;i+=2)d+=(i?'L':'M')+q[1][i]+' '+q[1][i+1];return`<path d="${d}"/>`}).join('')}</g>`}}
   if(ui.lSpawn)for(const a of Z.sp[sp].S){const[x1,y1]=toImg(a[1]-a[3]/2,a[2]-a[4]/2),[x2,y2]=toImg(a[1]+a[3]/2,a[2]+a[4]/2);s+=`<rect x="${x1}" y="${y1}" width="${x2-x1}" height="${y2-y1}" fill="#ffffff14" stroke="#fff" stroke-dasharray="4 3" stroke-width="${r(1.2)}"/>`}
   const eh=effH(ui.h),si=slotAt(sp,eh),st=Z.sp[sp].slots[si];
   if(ui.lAll&&st){for(const a of Z.sp[sp][st[0]]){const[x,y]=toImg(a[1],a[2]);s+=`<circle cx="${x}" cy="${y}" r="${r(2.4)}" fill="var(--${st[0]})" opacity=".55"/>`}}
@@ -238,24 +242,24 @@ function inZone(z,x,zc,m){const a=z.a,g=Z.grid;if(!g||!a||a.length<7)return Math
   for(let i=0;i<a[6].length;i+=2){const c=a[4]+parseInt(a[6][i],36),f=a[5]+parseInt(a[6][i+1],36);const x0=g.x0+c*g.s,z0=g.z0+f*g.s;
     const dx=Math.max(x0-x,0,x-(x0+g.s)),dz=Math.max(z0-zc,0,zc-(z0+g.s));if(Math.hypot(dx,dz)<=m)return true}return false}
 // si estás en una zona del recorrido de la manada elegida: cuánto falta (tiempo real) para que llegue y a qué distancia está
-function updEta(){const el=$('detEta');if(!el)return;const o=sel!==null?herdsOf(ui.sp)[sel]:null;if(!o||!player){el.hidden=true;return}
+function updEta(){const el=$('detEta');if(!el)return;el.classList.remove('soft');const o=sel!==null?herdsOf(ui.sp)[sel]:null;if(!o||!player){el.hidden=true;return}
   const sp=ui.sp,zi=zoneIndex(sp),sl=Z.sp[sp].slots,seq=o.g.NeedZonePathGuids,n=seq.length,adv=+ui.adv||0,eh=effH(ui.h),si=slotAt(sp,eh);if(si<0){el.hidden=true;return}
   const cur=zi.get(seq[si]);const d=cur?Math.round(Math.hypot(cur.x-player.x,cur.z-player.z)):null;const M=50;
   if(cur&&inZone(cur,player.x,player.z,M)){el.hidden=false;el.innerHTML=`📍 Estás en la zona donde debería estar la manada #${o.i+1} ahora (hasta ~${hh(wrap(sl[si][2]-adv))} del juego, ${realMin(wrap(sl[si][2]-eh))} reales).`;return}
   for(let k=1;k<n;k++){const j=(si+k)%n,z=zi.get(seq[j]);if(!z||z===cur||!inZone(z,player.x,player.z,M))continue;
     const left=wrap(sl[j][1]-adv-ui.h);el.hidden=false;
     el.innerHTML=`📍 La manada #${o.i+1} está a <b>${realMin(left)} reales</b> de llegar a donde estás (llega ~${hh(wrap(sl[j][1]-adv))} del juego, a ${({F:'comer',D:'beber',R:'descansar'})[z.t]}) y ahora está a <b>${fmtDist(d)}</b> de ti.`;return}
-  el.hidden=false;el.innerHTML=`<span class="mute">Párate en una de sus zonas para ver cuánto falta para que llegue. Ahora está a ${fmtDist(d)} de ti.</span>`}
+  el.hidden=false;el.classList.add('soft');el.innerHTML=`<span>Párate en una de sus zonas para ver cuánto falta para que llegue. Ahora está a ${fmtDist(d)} de ti.</span>`}
 function renderDetail(){
   const box=$('detail');const H=herdsOf(ui.sp);const o=sel!==null?H[sel]:null;if(!o){box.hidden=true;return}
   const sp=ui.sp,zi=zoneIndex(sp),sl=Z.sp[sp].slots,eh=effH(ui.h),adv=+ui.adv||0,si=slotAt(sp,eh);const cur=zi.get(o.g.NeedZonePathGuids[si]);
-  const rows=o.g.NeedZonePathGuids.map((id,j)=>{const z=zi.get(id);if(!z)return'';const t=sl[j];return`<tr class="${j===si?'now':''}"><td>${hh(t[1])}–${hh(t[2])}</td><td><span class="pill" style="background:var(--${t[0]});font-size:12px">${TN[t[0]]}</span></td><td>${fmtXZ(z.x,z.z)}</td><td><button type="button" data-copy="${Math.round(z.x)} ${Math.round(z.z)}">Copiar</button> <button type="button" data-nav="${Math.round(z.x)} ${Math.round(z.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></td></tr>`}).join('');
+  const rows=o.g.NeedZonePathGuids.map((id,j)=>{const z=zi.get(id);if(!z)return'';const t=sl[j];return`<tr class="${j===si?'now':''}"><td>${hh(t[1])}–${hh(t[2])}<br><span class="pill" style="background:var(--${t[0]});font-size:11px;padding:0 8px">${TN[t[0]]}</span></td><td>X ${Math.round(z.x)}<br>Z ${Math.round(z.z)}</td><td><button type="button" data-copy="${Math.round(z.x)} ${Math.round(z.z)}" title="Copiar coordenadas" aria-label="Copiar coordenadas">📋</button> <button type="button" data-nav="${Math.round(z.x)} ${Math.round(z.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></td></tr>`}).join('');
   const an=[...o.g.Animals].sort((a,b)=>b.Score-a.Score).map(a=>`<li>${a.Gender===1?'♂ macho':'♀ hembra'} · ${Math.round(a.Weight)} kg${a.Gender===1?` · ${f1(a.Score)}${a.Score>=SP[sp].dia?' <b class="dia">◆ diamante</b>':''}`:''}</li>`).join('');
   renderDetail.si=si;box.hidden=false;
-  box.innerHTML=`<div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(SP[sp].n)} · manada #${o.i+1}</h3><button type="button" id="detClose" aria-label="Cerrar ficha">✕</button></div>
-  ${cur?`<p style="margin:8px 0 0">Ahora (${hh(sl[si][1])}–${hh(sl[si][2])}) está en <b>${fmtXZ(cur.x,cur.z)}</b> <button type="button" data-copy="${Math.round(cur.x)} ${Math.round(cur.z)}">Copiar</button> <button type="button" data-nav="${Math.round(cur.x)} ${Math.round(cur.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></p>`:''}
+  box.innerHTML=`<div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><h3 style="margin:0;flex:1">${esc(SP[sp].n)} · manada #${o.i+1}</h3><button type="button" id="detClose" aria-label="Cerrar ficha">✕</button></div>
+  ${cur?`<div class="zline now"><div><small>Ahora · ${hh(sl[si][1])}–${hh(sl[si][2])}</small><span class="pill" style="background:var(--${sl[si][0]})">${TN[sl[si][0]]}</span> <b>${fmtXZ(cur.x,cur.z)}</b></div><span class="acts"><button type="button" data-copy="${Math.round(cur.x)} ${Math.round(cur.z)}" title="Copiar coordenadas" aria-label="Copiar coordenadas">📋</button><button type="button" data-nav="${Math.round(cur.x)} ${Math.round(cur.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></span></div>`:''}
   ${(()=>{const ni=nextSlot(sp,si);if(ni<0||!cur)return'';const nz=zi.get(o.g.NeedZonePathGuids[ni]),t=sl[ni];if(!nz)return'';const same=nz===cur;const d=Math.round(Math.hypot(nz.x-cur.x,nz.z-cur.z));
-    return`<p style="margin:6px 0 0">Luego (${hh(t[1])}–${hh(t[2])}${adv?`, llegan ~${hh(wrap(t[1]-adv))}`:''}, en <span id="detLeft">${realMin(wrap(sl[si][2]-eh))}</span> reales) <span class="pill" style="background:var(--${t[0]});font-size:12px">${TN[t[0]]}</span> ${same?'en la misma zona':`en <b>${fmtXZ(nz.x,nz.z)}</b>, a ${d} m <button type="button" data-copy="${Math.round(nz.x)} ${Math.round(nz.z)}">Copiar</button> <button type="button" data-nav="${Math.round(nz.x)} ${Math.round(nz.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button>`}</p>`})()}
+    return`<div class="zline"><div><small>Luego · ${hh(t[1])}–${hh(t[2])}${adv?` · llegan ~${hh(wrap(t[1]-adv))}`:''} · en <span id="detLeft">${realMin(wrap(sl[si][2]-eh))}</span> reales</small><span class="pill" style="background:var(--${t[0]})">${TN[t[0]]}</span> ${same?'en la misma zona':`<b>${fmtXZ(nz.x,nz.z)}</b> · a ${fmtDist(d)}`}</div>${same?'':`<span class="acts"><button type="button" data-copy="${Math.round(nz.x)} ${Math.round(nz.z)}" title="Copiar coordenadas" aria-label="Copiar coordenadas">📋</button><button type="button" data-nav="${Math.round(nz.x)} ${Math.round(nz.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></span>`}</div>`})()}
   <p id="detEta" class="eta" hidden></p>
   <table class="zt">${rows}</table>
   <details style="margin-top:8px"><summary>${o.n} ${o.n===1?'animal':'animales'} (${o.m} ♂)</summary><ul class="ani">${an}</ul></details>`;
@@ -264,7 +268,7 @@ function renderDetail(){
 $('detail').onclick=async e=>{if(e.target.id==='detClose'){sel=null;renderHerds();draw();return}
   const nv=e.target.closest('[data-nav]');if(nv){const[x,z]=nv.dataset.nav.split(' ').map(Number);setNav(x,z);return}
   const b=e.target.closest('[data-copy]');if(!b)return;const [x,z]=b.dataset.copy.split(' ');const txt=`X ${x}, Z ${z}`;
-  try{await navigator.clipboard.writeText(txt);b.textContent='Copiado'}catch(err){$('gx').value=x;$('gz').value=z;b.textContent='En «Ir»'}setTimeout(()=>{b.textContent='Copiar'},1500)};
+  const t0=b.dataset.t||(b.dataset.t=b.textContent);try{await navigator.clipboard.writeText(txt);b.textContent='✓'}catch(err){$('gx').value=x;$('gz').value=z;b.textContent='En «Ir»'}setTimeout(()=>{b.textContent=t0},1500)};
 function renderHerds(){renderDetail();
   const sp=ui.sp,H=herdsOf(sp);$('herdHint').textContent=save?(H.length?`${H.length} manadas de ${SP[sp].n}. Diamante desde ${f1(SP[sp].dia)}.`:'Esta especie no aparece en la partida cargada.'):'Carga tu partida para ver tus manadas.';
   const L=[...H].sort(ui.sort==='n'?(a,b)=>b.n-a.n:ui.sort==='i'?(a,b)=>a.i-b.i:(a,b)=>(b.best?b.best.Score:-1)-(a.best?a.best.Score:-1));
@@ -283,7 +287,7 @@ function refresh(){renderClock();renderHerds();renderTrophies();draw();
 
 // ---- controls ----
 const bindChk=id=>{$(id).checked=!!ui[id];$(id).onchange=e=>{ui[id]=e.target.checked?1:0;saveUi();draw()}};
-['lHerds','lNext','lAll','lSpawn','lMe','lMarks','lGrid'].forEach(bindChk);
+['lHerds','lNext','lRoads','lAll','lSpawn','lMe','lMarks','lGrid'].forEach(bindChk);
 const applyBase=()=>{$('base').value=ui.base;$('map').style.display=ui.base==='relief'?'none':'';$('map').style.opacity=ui.base==='mix'?'.5':'1';$('relief').style.display=ui.base==='game'?'none':''};
 $('base').onchange=e=>{ui.base=e.target.value;saveUi();applyBase();draw()};applyBase();
 $('sp').value=ui.sp;$('sp').onchange=e=>{ui.sp=e.target.value;sel=null;saveUi();refresh()};

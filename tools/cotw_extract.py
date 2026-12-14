@@ -1,5 +1,6 @@
 """
 Regenera los datos del mapa (public/data/zones.json y public/relief.jpg) desde los archivos del juego.
+El mapa base usa también public/map.jpg (captura del mapa del juego) para la forma de los lagos.
 Probado con theHunter: Call of the Wild, parche 9.4 (Goodnight Ranch = reserve_22).
 
 Uso:
@@ -17,6 +18,7 @@ from PIL import Image, ImageDraw, ImageFilter
 sys.path.insert(0, os.path.dirname(__file__))
 from adf import ADF  # noqa: E402
 from bc4 import bc4  # noqa: E402
+import world  # noqa: E402
 
 RESERVE = 22
 SPECIES = ['ankole_watusi', 'axis_deer', 'barasingha', 'blackbuck', 'desert_bighorn_sheep', 'fallow_deer', 'nilgai',
@@ -238,13 +240,19 @@ def main():
     print(f'{len(ar.entries)} archivos en los paquetes del juego')
     maps = spawn_maps(ar)
     zones = build_zones(maps)
+    boxes, roads = world.world_objects(ar)
+    # caminos en coordenadas de la imagen: [clase, [u0, v0, u1, v1, ...]]  (m principal, d tierra, r rancho, t sendero)
+    zones['roads'] = [[c, [round(v, 1) for x, z in pts for v in to_img(x, z)]] for c, pts in roads]
+    print(f'{len(roads)} caminos y {len(boxes)} cuerpos de agua')
     os.makedirs(os.path.join(a.out, 'data'), exist_ok=True)
     with open(os.path.join(a.out, 'data', 'zones.json'), 'w') as f: json.dump(zones, f, separators=(',', ':'))
     print('zones.json listo:', len(zones['sp']), 'especies')
     if not a.skip_relief:
         hm = find_heightmap(ar, zones)
         if hm is None: print('No encontré el mapa de alturas; se mantiene el relieve anterior.')
-        else: render_relief(hm, os.path.join(a.out, 'relief.jpg')); print('relief.jpg listo')
+        else:
+            lakes = world.lake_mask(os.path.join(a.out, 'map.jpg'), boxes, to_img)
+            world.render_map(hm, lakes, BORDER, CAL, os.path.join(a.out, 'relief.jpg')); print('relief.jpg listo')
 
 
 if __name__ == '__main__':

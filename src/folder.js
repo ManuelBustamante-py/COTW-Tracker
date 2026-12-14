@@ -82,6 +82,7 @@ async function start(root) {
   if (!S.dir) { msg('En esa carpeta no está animal_population_22. Elige la carpeta Saves o la de tu Steam ID.'); status(); return; }
   msg('');
   $('fGo').textContent = 'Cambiar carpeta';
+  const sc = $('saveCard'); if (sc) sc.open = false; // con lectura automática no hace falta cargar a mano
   await readIfChanged(true);
   status(); schedule();
 }
