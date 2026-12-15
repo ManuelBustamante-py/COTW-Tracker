@@ -1,0 +1,349 @@
+"""
+Lee las posiciones en vivo de Goodnight Ranch desde la memoria de theHunter: CotW.
+Solo lectura: no modifica el proceso ni el juego.
+"""
+import argparse
+import ctypes
+import ctypes.wintypes as W
+import json
+import struct
+import subprocess
+import threading
+import time
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import numpy as np
+
+
+PROCESS_VM_READ = 0x0010
+PROCESS_QUERY_INFORMATION = 0x0400
+MEM_COMMIT = 0x1000
+PAGE_READWRITE = 0x04
+PAGE_EXECUTE_READWRITE = 0x40
+MEM_PRIVATE = 0x20000
+STRIDE = 0x310
+
+k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+
+class MBI(ctypes.Structure):
+    _fields_ = [
+        ("BaseAddress", ctypes.c_uint64),
+        ("AllocationBase", ctypes.c_uint64),
+        ("AllocationProtect", W.DWORD),
+        ("PartitionId", W.WORD),
+        ("RegionSize", ctypes.c_uint64),
+        ("State", W.DWORD),
+        ("Protect", W.DWORD),
+        ("Type", W.DWORD),
+    ]
+
+
+k32.OpenProcess.restype = W.HANDLE
+k32.VirtualQueryEx.argtypes = [W.HANDLE, ctypes.c_uint64, ctypes.POINTER(MBI), ctypes.c_size_t]
+k32.ReadProcessMemory.argtypes = [W.HANDLE, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+
+
+def find_pid(name="theHunterCotW_F.exe"):
+    out = subprocess.run(
+        ["tasklist", "/FI", f"IMAGENAME eq {name}", "/FO", "CSV", "/NH"],
+        capture_output=True,
+        text=True,
+    ).stdout
+    for line in out.splitlines():
+        parts = line.split('","')
+        if len(parts) > 1:
+            try:
+                return int(parts[1])
+            except ValueError:
+                pass
+    raise RuntimeError(f"No encontré {name}. Abre el juego y vuelve a ejecutar el programa.")
+
+
+def open_process(pid):
+    handle = k32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
+    if not handle:
+        raise OSError(ctypes.get_last_error())
+    return handle
+
+
+def read_memory(handle, address, size):
+    if size <= 0:
+        return None
+    buffer = ctypes.create_string_buffer(size)
+    read = ctypes.c_size_t()
+    if not k32.ReadProcessMemory(handle, address, buffer, size, ctypes.byref(read)):
+        return None
+    return buffer.raw[: read.value]
+
+
+def regions(handle):
+    address = 0
+    while address < 0x7FFFFFFFFFFF:
+        mbi = MBI()
+        if not k32.VirtualQueryEx(handle, address, ctypes.byref(mbi), ctypes.sizeof(mbi)):
+            break
+        if (mbi.State == MEM_COMMIT and
+                mbi.Protect in (PAGE_READWRITE, PAGE_EXECUTE_READWRITE) and
+                mbi.Type == MEM_PRIVATE):
+            yield mbi.BaseAddress, mbi.RegionSize
+        address = mbi.BaseAddress + mbi.RegionSize
+
+
+class LiveReader:
+    def __init__(self, handle, zones):
+        self.handle = handle
+        self.hashes = {int(k): v for k, v in zones["hash"].items()}
+        self.table = None
+        self.count = 0
+        self.updated = 0
+        self.last_snapshot = 0.0
+        self.cached_payload = None
+        self.snapshot_lock = threading.Lock()
+
+    def record(self, address):
+        species = self.validate(address)
+        if species is None:
+            return None
+        position = read_memory(self.handle, address, 12)
+        if not position:
+            return None
+        x, y, z = struct.unpack("<3f", position)
+        if not (-12700 < x < -2300 and -50 < y < 1200 and 4500 < z < 13700):
+            return None
+        extra = read_memory(self.handle, address + 0x54, 8)
+        weight = score = 0
+        if extra:
+            weight, score = struct.unpack("<2f", extra)
+        return {
+            "species": species,
+            "x": round(x, 2),
+            "y": round(y, 2),
+            "z": round(z, 2),
+            "weight": round(weight, 1) if np.isfinite(weight) else 0,
+            "score": round(score, 1) if np.isfinite(score) else 0,
+        }
+
+    def validate(self, address):
+        pointer_bytes = read_memory(self.handle, address - 0x118, 8)
+        if not pointer_bytes:
+            return None
+        pointer = struct.unpack("<Q", pointer_bytes)[0]
+        if not (0x10000 < pointer < 0x7FFFFFFFFFFF):
+            return None
+        species_bytes = read_memory(self.handle, pointer + 0x40, 4)
+        if not species_bytes:
+            return None
+        species_hash = struct.unpack("<I", species_bytes)[0]
+        species = self.hashes.get(species_hash)
+        if species is None:
+            return None
+        return species
+
+    def find_table(self):
+        cache = {}
+
+        def valid(address):
+            if address in cache:
+                return cache[address]
+            value = self.validate(address)
+            cache[address] = value
+            return value
+
+        cache_path = Path(__file__).resolve().parent / ".live_animals_table.json"
+        seeds = []
+        if cache_path.exists():
+            try:
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(cached, int):
+                    seeds.append(cached)
+            except Exception:
+                pass
+        for seed in seeds:
+            if valid(seed) is not None:
+                first = seed
+                while first - STRIDE >= 0 and valid(first - STRIDE) is not None:
+                    first -= STRIDE
+                last = seed
+                while valid(last + STRIDE) is not None:
+                    last += STRIDE
+                count = (last - first) // STRIDE + 1
+                if count >= 1000:
+                    self.table = first
+                    self.count = count
+                    try:
+                        cache_path.write_text(json.dumps(first), encoding="utf-8")
+                    except Exception:
+                        pass
+                    return first, count
+
+        for base, size in regions(self.handle):
+            block_base = base
+            while block_base < base + size:
+                block_size = min(64 * 1024 * 1024, base + size - block_base)
+                block = read_memory(self.handle, block_base, block_size)
+                if not block:
+                    block_base += block_size
+                    continue
+                values = np.frombuffer(block, np.float32)
+                slots = STRIDE // 4
+                for residue in range(slots):
+                    x = values[residue:-2:slots]
+                    y = values[residue + 1:-1:slots]
+                    z = values[residue + 2::slots]
+                    length = min(len(x), len(y), len(z))
+                    if not length:
+                        continue
+                    candidates = np.flatnonzero(
+                        (x[:length] > -12700) & (x[:length] < -2300) &
+                        (y[:length] > -50) & (y[:length] < 1200) &
+                        (z[:length] > 4500) & (z[:length] < 13700)
+                    )
+                    if not len(candidates):
+                        continue
+                    splits = np.flatnonzero(np.diff(candidates) != 1) + 1
+                    for run in np.split(candidates, splits):
+                        if len(run) < 20:
+                            continue
+                        for sample in run[::max(1, len(run) // 20)]:
+                            address = block_base + residue * 4 + int(sample) * STRIDE
+                            if valid(address) is None:
+                                continue
+                            first = address
+                            while first - STRIDE >= 0 and valid(first - STRIDE) is not None:
+                                first -= STRIDE
+                            last = address
+                            while valid(last + STRIDE) is not None:
+                                last += STRIDE
+                            count = (last - first) // STRIDE + 1
+                            if count >= 1000:
+                                self.table = first
+                                self.count = count
+                                try:
+                                    cache_path.write_text(json.dumps(first), encoding="utf-8")
+                                except OSError:
+                                    pass
+                                return first, count
+                block_base += block_size
+        raise RuntimeError("No encontré la tabla de animales. ¿Está cargada una reserva y sigue abierto el juego?")
+
+    def snapshot(self):
+        with self.snapshot_lock:
+            now = time.monotonic()
+            if self.cached_payload and now - self.last_snapshot < 1:
+                return self.cached_payload
+            if self.table is None:
+                self.table, self.count = self.find_table()
+            animals = []
+            for index in range(self.count):
+                address = self.table + index * STRIDE
+                record = self.record(address)
+                if record:
+                    animals.append(record)
+            self.updated = int(time.time())
+            self.cached_payload = {
+                "ok": True,
+                "process": find_pid(),
+                "table": hex(self.table),
+                "count": len(animals),
+                "updated": self.updated,
+                "animals": animals,
+            }
+            self.last_snapshot = now
+            return self.cached_payload
+
+
+class Handler(BaseHTTPRequestHandler):
+    reader = None
+    allowed_origins = set()
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_GET(self):
+        if self.path != "/api/live":
+            self.send_error(404)
+            return
+        origin = self.headers.get("Origin")
+        if origin and origin not in self.allowed_origins:
+            self.send_error(403, "Origin not allowed; pass --origin to allow this app")
+            return
+        try:
+            payload = self.reader.snapshot()
+        except Exception as exc:
+            payload = {"ok": False, "error": str(exc)}
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_OPTIONS(self):
+        if self.path != "/api/live":
+            self.send_error(404)
+            return
+        origin = self.headers.get("Origin")
+        if not origin or origin not in self.allowed_origins:
+            self.send_error(403, "Origin not allowed; pass --origin to allow this app")
+            return
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "content-type")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Vary", "Origin")
+        self.end_headers()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--zones", default=None)
+    parser.add_argument(
+        "--origin",
+        action="append",
+        default=[],
+        help="Permite el origen web de la app (se puede repetir)",
+    )
+    args = parser.parse_args()
+
+    tools_dir = Path(__file__).resolve().parent
+    zones_path = Path(args.zones) if args.zones else tools_dir.parent / "public" / "data" / "zones.json"
+    zones = json.loads(zones_path.read_text(encoding="utf-8"))
+
+    pid = find_pid()
+    handle = open_process(pid)
+    reader = LiveReader(handle, zones)
+    print("Buscando la tabla de animales...", flush=True)
+    try:
+        table, count = reader.find_table()
+        print(f"Encontrada: {hex(table)}, {count} registros.")
+    except Exception as exc:
+        print(str(exc))
+        table = None
+
+    Handler.reader = reader
+    Handler.allowed_origins = {
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+        *args.origin,
+    }
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print(f"Lectura local activa en http://127.0.0.1:{args.port}/api/live")
+    print("Mantén esta ventana abierta mientras juegas. Ctrl+C para salir.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nCerrado.")
+
+
+if __name__ == "__main__":
+    main()

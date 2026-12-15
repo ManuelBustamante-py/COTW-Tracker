@@ -9,3 +9,4 @@ PROMPT_AGENTE.md
 
 # entorno local del marcador (tools/marcador.bat)
 tools/.venv-marcador/
+tools/.live_animals_table.json

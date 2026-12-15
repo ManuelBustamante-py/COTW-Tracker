@@ -19,6 +19,7 @@ Mapa companion para **theHunter: Call of the Wild** (reserva Goodnight Ranch, Te
 - **Reloj automático:** cada vez que el juego guarda tu posición también guarda la hora; la app ajusta el reloj a ella y sigue avanzando ×4 (se puede desactivar).
 - **Manadas en camino y dónde cruzarlas:** entre una zona y la siguiente la manada no se teletransporta: sale con el tiempo justo para llegar a la hora prevista caminando en línea recta (ritmo ajustable: lento, normal o rápido). El mapa la dibuja en su posición estimada con una flecha hacia su destino, y la ficha da esa posición y el punto de su próximo trayecto más cercano a ti, con la hora a la que pasa por ahí.
 - **Marcador en el mapa del juego** (Windows, opcional): `tools/marcador.bat` deja un programa pequeño escuchando F8. Copias un punto en la app, abres el mapa del juego y pulsas F8: el programa lee las coordenadas de la esquina inferior derecha del mapa (OCR de Windows) para calibrarse, mueve el mapa si hace falta y pone el marcador en ese punto. Ver «Marcador» más abajo.
+- **Animales en vivo** (Windows, opcional): `tools/live_animals.bat` lee solo para lectura las posiciones activas del juego y las envía a la app por `localhost`. Solo funciona en partida individual y muestra hasta 400 animales de la especie elegida cerca de tu posición; no modifica el juego ni los archivos.
 - **Cuándo llega la manada a donde estás:** si eliges una manada y estás en una de sus próximas zonas, la ficha dice cuánto falta en tiempo real para que llegue y a cuántos metros está ahora.
 - **Sesiones compartidas** (Supabase): el anfitrión comparte un link, y todos ven sus manadas, la misma hora, la posición de cada jugador y las marcas que hagan.
 - **App instalable (PWA):** desde Chrome o Edge, con «Instalar app» en la barra de direcciones.
@@ -46,6 +47,16 @@ Pone en el mapa del juego el punto que copiaste en la app.
 Opciones: `--tecla F9`, `--boton derecho` (si el juego pone el marcador con el otro botón), `--solo-mover` (no hace clic, solo deja el cursor sobre el punto: útil para la primera prueba). Ejemplo: `tools\marcador.bat --solo-mover`.
 
 El programa solo actúa al pulsar la tecla: lee la pantalla y mueve el ratón. No lee la memoria del juego ni sus archivos.
+
+## Animales en vivo
+
+Solo para partida individual:
+
+1. Ejecuta `tools/live_animals.bat` mientras el juego está abierto.
+2. Mantén abierta la ventana de la consola y abre la app en el navegador.
+3. El mapa mostrará puntos blancos reales de la especie seleccionada cerca de tu posición.
+
+La primera ejecución localiza la tabla de animales; después guarda una posición para arrancar más rápido. Solo lee memoria, no modifica procesos, partidas ni archivos del juego. Algunas regiones pueden tardar más al abrir la partida o tras cargar otra reserva. Para usar una app publicada en vez de `localhost`, permite explícitamente su origen, por ejemplo `tools\live_animals.bat --origin https://tu-app.example`.
 
 ## Desarrollo
 
@@ -116,7 +127,7 @@ El mapa base sale de datos del juego (`tools/world.py`): el relieve del mapa de 
 
 ### Limitaciones
 
-- **Posición en vivo de los animales:** la partida solo guarda la ruta del día de cada manada, no dónde está cada animal en ese momento. Si se espantan, el mapa no lo sabe; suelen volver a su ruta en el tramo siguiente.
+- **Posición en vivo de los animales:** `live_animals.bat` solo está disponible en Windows y puede dejar de funcionar tras un parche del juego. Muestra animales activos cerca del jugador; las demás posiciones siguen usando la ruta estimada de la partida.
 - **Pelaje y Gran Uno:** la partida no los indica, así que la app no los muestra.
 - **Hora del juego:** el juego la guarda solo cuando escribe tu posición; entre guardados la app la estima a ×4. Si no coincide con la del juego, escríbela tú.
 - **Atajos de teclado globales:** una página web no puede registrarlos; el marcador (`tools/marcador.py`) es un programa aparte por eso.

@@ -26,6 +26,7 @@ const f1=n=>n.toLocaleString('es-CL',{maximumFractionDigits:1,minimumFractionDig
 const hh=h=>{let m=Math.floor(h*60+1e-6)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
 let pickCb=null,popBuf=null;
 let Z=null,save=null,player=null,gameHour=null,sel=null,playing=null;
+let liveAnimals=[];
 const K='gnr-app-v2',KM='gnr-map-v1';
 let ui={sp:'scimitar_horned_oryx',h:21.5,lHerds:1,lAll:0,lSpawn:0,lMe:1,lMarks:1,lGrid:0,lNext:1,lRoads:1,adv:1,vel:1,nav:null,autoClk:1,sort:'best',base:'relief'};
 try{Object.assign(ui,JSON.parse(localStorage.getItem(K)||'{}'))}catch(e){}
@@ -228,6 +229,16 @@ function draw(){
   if(ui.lSpawn)for(const a of Z.sp[sp].S){const[x1,y1]=toImg(a[1]-a[3]/2,a[2]-a[4]/2),[x2,y2]=toImg(a[1]+a[3]/2,a[2]+a[4]/2);s+=`<rect x="${x1}" y="${y1}" width="${x2-x1}" height="${y2-y1}" fill="#ffffff14" stroke="#fff" stroke-dasharray="4 3" stroke-width="${r(1.2)}"/>`}
   const eh=effH(ui.h),si=slotAt(sp,eh),st=Z.sp[sp].slots[si];
   if(ui.lAll&&st){for(const a of Z.sp[sp][st[0]]){const[x,y]=toImg(a[1],a[2]);s+=`<circle cx="${x}" cy="${y}" r="${r(2.4)}" fill="var(--${st[0]})" opacity=".55"/>`}}
+  if(liveAnimals.length&&ui.lHerds){
+    let live=0;
+    for(const a of liveAnimals){
+      if(a.species!==sp||!Number.isFinite(a.x)||!Number.isFinite(a.z))continue;
+      if(player&&Math.hypot(a.x-player.x,a.z-player.z)>3000)continue;
+      const[x,y]=toImg(a.x,a.z);
+      s+=`<circle cx="${x}" cy="${y}" r="${r(1.8)}" fill="#fff" fill-opacity=".72" stroke="#111" stroke-width="${r(.7)}"/>`;
+      if(++live>=400)break;
+    }
+  }
   const H=herdsOf(sp),zi=zoneIndex(sp),selH=sel!==null&&H[sel]?H[sel]:null,ni=nextSlot(sp,si);
   // manadas agrupadas por su zona actual y zonas a las que van después
   const P=new Map(H.map(o=>[o,herdPos(sp,o,ui.h)]));
@@ -382,6 +393,22 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&addMode)$('addMode'
     for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;$('status').textContent=`Cargando zonas… ${(got/1e6).toFixed(1)} MB`}
     Z=JSON.parse(await new Blob(parts).text());$('status').hidden=true;
     renderSched();refresh();if(ui.live&&ui.live.t0)$('live').onclick(null,ui.live);if(!window.GNR_DESKTOP)await restore();
+    const pollLive=async()=>{
+      try{
+        const r=await fetch('http://127.0.0.1:8765/api/live',{cache:'no-store'});
+        if(!r.ok)throw new Error(`HTTP ${r.status}`);
+        const d=await r.json();
+        if(!d.ok)throw new Error(d.error||'Lectura no disponible');
+        liveAnimals=Array.isArray(d.animals)?d.animals:[];
+        $('liveStatus').textContent=`Conectado · ${d.count} posiciones leídas. Los puntos blancos muestran la especie elegida cerca de ti.`;
+        draw();
+      }catch(e){
+        liveAnimals=[];
+        $('liveStatus').textContent=`Sin conexión (${e.message||'lector no disponible'}). Ejecuta tools\\live_animals.bat y deja abierta la ventana.`;
+      }
+      setTimeout(pollLive,1500);
+    };
+    pollLive();
     Object.assign(window.GNR,{loadFiles,msgSave,draw,ui,refresh,
       setLive:on=>{if(on&&!live)$('live').onclick();if(!on&&live)$('live').onclick()},isLive:()=>!!live,getLive:()=>live,
       setClock:(st)=>{ if(st.live){if(live)clearInterval(liveT);$('live').onclick(null,{h0:st.h0,t0:st.t0})}else{if(live)$('live').onclick();ui.h=st.h;renderClock();draw()} },
