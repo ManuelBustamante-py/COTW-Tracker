@@ -169,6 +169,25 @@ function refreshSpeciesOptions() {
   if (selected === FALLEN_FILTER || species.includes(selected)) select.value = selected;
 }
 
+function herdEstimateResolution() {
+  const target = state.estimatedTarget;
+  if (!target) return null;
+  const matches = Number.isFinite(target.bestWeight) && Number.isFinite(target.bestScore)
+    ? state.animals.filter(animal => (
+      animal.species === target.species
+      && Number.isFinite(animal.weight)
+      && Number.isFinite(animal.score)
+      && Math.round(animal.weight) === target.bestWeight
+      && Math.round(animal.score * 10) === Math.round(target.bestScore * 10)
+    ))
+    : [];
+  return {
+    target,
+    animal: matches.length === 1 ? matches[0] : null,
+    matchCount: matches.length,
+  };
+}
+
 function renderList(animals) {
   const list = $('#animalList');
   const scrollTop = list.scrollTop;
@@ -220,9 +239,11 @@ function renderList(animals) {
 }
 
 function drawEstimatedTarget(rect) {
-  const target = state.estimatedTarget;
-  if (!target || !state.cal) return;
-  const [imageX, imageY] = toImage(target.x, target.z);
+  const resolved = herdEstimateResolution();
+  if (!resolved || !state.cal) return;
+  const { target, animal } = resolved;
+  const position = animal || target;
+  const [imageX, imageY] = toImage(position.x, position.z);
   const [x, y] = toScreen(imageX, imageY);
   if (x < -40 || y < -40 || x > rect.width + 40 || y > rect.height + 40) return;
 
@@ -233,18 +254,18 @@ function drawEstimatedTarget(rect) {
   ctx.lineTo(x, y + 12);
   ctx.lineTo(x - 12, y);
   ctx.closePath();
-  ctx.fillStyle = 'rgba(197, 138, 255, 0.18)';
+  ctx.fillStyle = animal ? 'rgba(75, 220, 255, 0.2)' : 'rgba(197, 138, 255, 0.18)';
   ctx.fill();
   ctx.setLineDash([5, 3]);
   ctx.lineWidth = 2;
-  ctx.strokeStyle = '#c58aff';
+  ctx.strokeStyle = animal ? '#4bdcff' : '#c58aff';
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.fillStyle = '#ead4ff';
   ctx.font = '700 12px Segoe UI, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`Est. manada #${target.herdNumber}`, x + 17, y - 14);
+  ctx.fillText(animal ? `Manada #${target.herdNumber} · detectada` : `Est. manada #${target.herdNumber}`, x + 17, y - 14);
   ctx.restore();
 }
 
@@ -339,22 +360,38 @@ function renderPlayer() {
 }
 
 function renderHerdEstimate() {
-  const target = state.estimatedTarget;
+  const resolved = herdEstimateResolution();
   const card = $('#herdEstimate');
-  card.hidden = !target;
-  if (!target) return;
+  card.hidden = !resolved;
+  if (!resolved) return;
+  const { target, animal: matchedAnimal, matchCount } = resolved;
+  const position = matchedAnimal || target;
 
-  $('#herdEstimateTitle').textContent = `◇ Posición estimada · Manada #${target.herdNumber} · ${readableName(target.species)}`;
-  $('#herdEstimateCoords').textContent = coordinates(target);
+  $('#herdEstimateTitle').textContent = matchedAnimal
+    ? `◇ Ejemplar detectado · Manada #${target.herdNumber} · ${readableName(target.species)}`
+    : `◇ Posición estimada · Manada #${target.herdNumber} · ${readableName(target.species)}`;
+  $('#herdEstimateCoords').textContent = coordinates(position);
   const group = target.animalCount === 1 ? '1 animal' : `${target.animalCount} animales`;
-  const animal = target.animalCount === 1 ? 'Ejemplar único' : 'Mejor macho del grupo';
+  const groupBestLabel = target.animalCount === 1 ? 'Ejemplar único' : 'Mejor macho del grupo';
   const weight = target.bestWeight === null ? '' : `${target.bestWeight.toLocaleString('es-CL')} kg`;
   const score = target.bestScore === null
     ? ''
     : `puntuación ${target.bestScore.toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
-  const trophy = [animal, weight, score].filter(Boolean).join(' · ');
-  const movement = target.moving ? 'en movimiento estimado' : `${target.activity || 'en zona'} · horario ${gameTime(target.hour)}`;
-  $('#herdEstimateMeta').textContent = `${group}${trophy ? ` · ${trophy}` : ''} · ${movement}. Proyección de Vista 1; no es una coordenada leída en vivo.`;
+  const trophy = [groupBestLabel, weight, score].filter(Boolean).join(' · ');
+  const locationStatus = matchedAnimal
+    ? `Posición leída en memoria · ID ${matchedAnimal.id}${matchedAnimal.fallen ? ' · abatido' : ''}`
+    : matchCount > 1
+      ? `${matchCount} coincidencias de peso y puntuación; se mantiene la estimación`
+      : `Estimación de ruta · ${target.moving ? 'en movimiento' : `${target.activity || 'en zona'} · ${gameTime(target.hour)}`}${target.clockFollowing ? '' : ' · reloj pausado'}`;
+  const savedSummary = Number.isInteger(target.populationCount) && Number.isInteger(target.herdCount)
+    ? `Partida: ${target.populationCount} ejemplares en ${target.herdCount} manadas`
+    : '';
+  const speciesAnimals = state.animals.filter(entry => entry.species === target.species);
+  const fallenCount = speciesAnimals.filter(entry => entry.fallen === true).length;
+  const memorySummary = `Memoria: ${speciesAnimals.length} registros (${speciesAnimals.length - fallenCount} no abatidos, ${fallenCount} abatidos)`;
+  $('#herdEstimateMeta').textContent = [group, trophy, locationStatus, savedSummary, memorySummary].filter(Boolean).join(' · ');
+  $('#focusEstimate').textContent = matchedAnimal ? 'Centrar ejemplar' : 'Centrar estimación';
+  $('#copyEstimate').textContent = matchedAnimal ? 'Copiar ubicación' : 'Copiar estimación';
 }
 
 function renderSelection() {
@@ -405,9 +442,13 @@ async function copyCoordinates() {
 }
 
 async function copyEstimatedCoordinates() {
-  const target = state.estimatedTarget;
-  if (!target) return;
-  await copyText(coordinates(target), 'estimación copiada · no es una posición en vivo');
+  const resolved = herdEstimateResolution();
+  if (!resolved) return;
+  const position = resolved.animal || resolved.target;
+  await copyText(
+    coordinates(position),
+    resolved.animal ? 'ubicación leída en memoria copiada' : 'estimación copiada · no es una posición en vivo',
+  );
 }
 
 async function copyText(text, message) {
@@ -476,6 +517,7 @@ async function poll() {
       ? data.animals.map((animal, index) => ({ ...animal, id: Number.isInteger(animal.id) ? animal.id : index }))
       : [];
     if (data.fallStateAuthoritative !== true) trackAnimalMovement(state.animals, state);
+    renderHerdEstimate();
     state.player = data.player
       && Number.isFinite(data.player.x)
       && Number.isFinite(data.player.y)
@@ -521,11 +563,14 @@ function receiveParentSnapshot(event) {
         animalCount: value.animalCount,
         bestWeight: Number.isFinite(value.bestWeight) ? value.bestWeight : null,
         bestScore: Number.isFinite(value.bestScore) ? value.bestScore : null,
+        herdCount: Number.isInteger(value.herdCount) ? value.herdCount : null,
+        populationCount: Number.isInteger(value.populationCount) ? value.populationCount : null,
         x: value.x,
         z: value.z,
         moving: value.moving === true,
         hour: Number.isFinite(value.hour) ? value.hour : 0,
         activity: typeof value.activity === 'string' ? value.activity : '',
+        clockFollowing: value.clockFollowing === true,
       };
     }
     renderHerdEstimate();
@@ -545,6 +590,7 @@ function receiveParentSnapshot(event) {
     && Number.isFinite(animal.z)
   ));
   if (payload.fallStateAuthoritative !== true) trackAnimalMovement(state.animals, state);
+  renderHerdEstimate();
   state.player = payload.player
     && Number.isFinite(payload.player.x)
     && Number.isFinite(payload.player.y)
@@ -582,9 +628,10 @@ $('#toggleList').addEventListener('click', () => {
 });
 $('#copy').addEventListener('click', copyCoordinates);
 $('#focusEstimate').addEventListener('click', () => {
-  const target = state.estimatedTarget;
-  if (!target) return;
-  centerOn(target.x, target.z);
+  const resolved = herdEstimateResolution();
+  if (!resolved) return;
+  const position = resolved.animal || resolved.target;
+  centerOn(position.x, position.z);
   draw();
 });
 $('#copyEstimate').addEventListener('click', copyEstimatedCoordinates);

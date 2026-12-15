@@ -217,7 +217,7 @@ class LiveReader:
             return None
         return species
 
-    def fallen_records_outside_table(self):
+    def records_outside_table(self):
         if self.table_memory_regions is None:
             mbi = MBI()
             if not k32.VirtualQueryEx(
@@ -255,7 +255,7 @@ class LiveReader:
                 raise RuntimeError("No pude leer la región de memoria de la tabla de animales.")
             self.table_memory_regions = regions
 
-        fallen = []
+        records = []
         seen_addresses = set()
         for base, size in self.table_memory_regions:
             block = read_memory(self.handle, base, size)
@@ -275,13 +275,6 @@ class LiveReader:
                 strides=(STRIDE, 4),
             )
             positions = rows[:, :3]
-            carcass_states = np.ndarray(
-                slot_count,
-                dtype=np.uint32,
-                buffer=block,
-                offset=offset + CARCASS_STATE_OFFSET,
-                strides=(STRIDE,),
-            )
             candidates = np.flatnonzero(
                 (positions[:, 0] > -12700)
                 & (positions[:, 0] < -2300)
@@ -289,7 +282,6 @@ class LiveReader:
                 & (positions[:, 1] < 1200)
                 & (positions[:, 2] > 4500)
                 & (positions[:, 2] < 13700)
-                & (carcass_states != NO_CARCASS_STATE_BITS)
             )
             for candidate in candidates:
                 index = first_index + int(candidate)
@@ -299,11 +291,11 @@ class LiveReader:
                 if address in seen_addresses:
                     continue
                 record = self.record(address)
-                if record and record["fallen"]:
+                if record:
                     record["id"] = index
-                    fallen.append(record)
+                    records.append(record)
                     seen_addresses.add(address)
-        return fallen
+        return records
 
     def player_position(self):
         if self.player_address is None:
@@ -425,7 +417,7 @@ class LiveReader:
                 if record:
                     record["id"] = index
                     animals.append(record)
-            animals.extend(self.fallen_records_outside_table())
+            animals.extend(self.records_outside_table())
             self.updated = int(time.time())
             self.cached_payload = {
                 "ok": True,

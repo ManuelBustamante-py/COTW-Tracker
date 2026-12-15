@@ -243,7 +243,7 @@ function herdPos(sp,o,h){const sl=Z.sp[sp].slots,seq=o.g.NeedZonePathGuids,zi=zo
   return p}
 function selectedHerdEstimate(){
   if(!Z||!save||sel===null)return null;
-  const herd=herdsOf(ui.sp)[sel];
+  const herds=herdsOf(ui.sp),herd=herds[sel];
   if(!herd)return null;
   const position=herdPos(ui.sp,herd,ui.h);
   if(!position)return null;
@@ -252,6 +252,8 @@ function selectedHerdEstimate(){
     species:ui.sp,
     herdNumber:herd.i+1,
     animalCount:herd.n,
+    herdCount:herds.length,
+    populationCount:herds.reduce((total,item)=>total+item.n,0),
     bestWeight:Number.isFinite(herd.best?.Weight)?Math.round(herd.best.Weight):null,
     bestScore:Number.isFinite(herd.best?.Score)?herd.best.Score:null,
     x:Number(position.x.toFixed(2)),
@@ -259,6 +261,7 @@ function selectedHerdEstimate(){
     moving:position.mov===true,
     hour:Number(wrap(ui.h).toFixed(2)),
     activity:slot?TN[slot[0]]:'',
+    clockFollowing:!!live,
   };
 }
 function postHerdEstimate(force=false){
@@ -471,11 +474,11 @@ $('detail').onclick=async e=>{if(e.target.id==='detClose'){sel=null;renderHerds(
   const b=e.target.closest('[data-copy]');if(!b)return;const [x,z]=b.dataset.copy.split(' ');const txt=`X ${x}, Z ${z}`;
   const t0=b.dataset.t||(b.dataset.t=b.textContent);try{await navigator.clipboard.writeText(txt);b.textContent='✓'}catch(err){$('gx').value=x;$('gz').value=z;b.textContent='En «Ir»'}setTimeout(()=>{b.textContent=t0},1500)};
 function renderHerds(){renderDetail();
-  const sp=ui.sp,H=herdsOf(sp);$('herdHint').textContent=save?(H.length?`${H.length} manadas de ${SP[sp].n}. Diamante desde ${f1(DIAMOND_TROPHY_SCORES[sp])}.`:'Esta especie no aparece en la partida cargada.'):'Carga tu partida para ver tus manadas.';
+  const sp=ui.sp,H=herdsOf(sp),populationCount=H.reduce((total,o)=>total+o.n,0);$('herdHint').textContent=save?(H.length?`${H.length} manadas · ${populationCount} ejemplares guardados de ${SP[sp].n}. Diamante desde ${f1(DIAMOND_TROPHY_SCORES[sp])}.`:'Esta especie no aparece en la partida cargada.'):'Carga tu partida para ver tus manadas.';
   const L=[...H].sort(ui.sort==='n'?(a,b)=>b.n-a.n:ui.sort==='i'?(a,b)=>a.i-b.i:(a,b)=>(b.best?b.best.Score:-1)-(a.best?a.best.Score:-1));
   $('herds').innerHTML=L.map(o=>`<button type="button" class="herd${o.i===sel?' sel':''}" data-herd="${o.i}"><b class="n">#${o.i+1}</b><span>${o.n} ${o.n===1?'animal':'animales'} · ${o.m} ♂${o.best?`<br><small>mejor ♂ ${Math.round(o.best.Weight)} kg</small>`:''}</span><span class="sc${o.dia?' dia':''}">${o.best?f1(o.best.Score):'—'}${o.dia?'<br><small class="dia">◆ diamante</small>':''}</span></button>`).join('');
 }
-$('herds').onclick=e=>{const b=e.target.closest('[data-herd]');if(!b)return;sel=+b.dataset.herd;renderHerds();const o=herdsOf(ui.sp)[sel],z=herdPos(ui.sp,o,ui.h);if(z){const[x,y]=toImg(z.x,z.z);$('coordMsg').textContent=`Manada #${o.i+1} ahora${z.mov?' (en camino)':''}: ${fmtXZ(z.x,z.z)}`;centerOn(x,y,3)}else draw()};
+$('herds').onclick=e=>{const b=e.target.closest('[data-herd]');if(!b)return;sel=+b.dataset.herd;renderHerds();postHerdEstimate(true);const o=herdsOf(ui.sp)[sel],z=herdPos(ui.sp,o,ui.h);if(z){const[x,y]=toImg(z.x,z.z);$('coordMsg').textContent=`Manada #${o.i+1} ahora${z.mov?' (en camino)':''}: ${fmtXZ(z.x,z.z)}`;centerOn(x,y,3)}else draw()};
 function renderTrophies(){
   $('trophyHint').hidden=!!save;
   $('tt').innerHTML=Object.entries(SP).map(([k,v])=>{const H=herdsOf(k);const all=H.flatMap(o=>o.g.Animals);const males=all.filter(a=>a.Gender===1);const threshold=DIAMOND_TROPHY_SCORES[k];const best=males.reduce((b,a)=>a.Score>(b?b.Score:-1)?a:b,null);const nd=males.filter(a=>a.Score>=threshold).length;const pct=best?Math.min(100,best.Score/threshold*100):0;
