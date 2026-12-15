@@ -13,9 +13,47 @@ const LIVE_MAX_CHUNKS = 64;
 const LIVE_MAX_BYTES = LIVE_CHUNK * LIVE_MAX_CHUNKS;
 
 const K = 'gnr-session-v1';
+const ACTIVE_SESSION_KEY = 'gnr-active-session-v1';
 let me = { id: Math.random().toString(36).slice(2, 10), name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)] };
 try { Object.assign(me, JSON.parse(localStorage.getItem(K) || '{}')); } catch (e) {}
 const saveMe = () => { try { localStorage.setItem(K, JSON.stringify(me)); } catch (e) {} };
+
+function loadActiveSession() {
+  let saved;
+  try {
+    const raw = localStorage.getItem(ACTIVE_SESSION_KEY);
+    if (!raw) return null;
+    saved = JSON.parse(raw);
+  } catch (error) {
+    console.error('No se pudo leer la sesión guardada:', error);
+    return null;
+  }
+  if (!saved || typeof saved.code !== 'string' || !/^[A-Z0-9]{4,8}$/i.test(saved.code) || typeof saved.host !== 'boolean') {
+    try { localStorage.removeItem(ACTIVE_SESSION_KEY); } catch (error) { console.error('No se pudo borrar la sesión guardada inválida:', error); }
+    return null;
+  }
+  return { code: saved.code.toUpperCase(), host: saved.host };
+}
+
+function saveActiveSession(code, host) {
+  try {
+    localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify({ code, host }));
+    return true;
+  } catch (error) {
+    console.error('No se pudo guardar la sesión para restaurarla al recargar:', error);
+    return false;
+  }
+}
+
+function clearActiveSession() {
+  try {
+    localStorage.removeItem(ACTIVE_SESSION_KEY);
+    return true;
+  } catch (error) {
+    console.error('No se pudo borrar la sesión guardada al salir:', error);
+    return false;
+  }
+}
 
 const S = { sb: null, ch: null, ready: false, code: null, host: false, peers: {}, marks: [], incoming: {}, incomingLive: new Map(), sentPop: 0, myPos: null, lastClock: '', lastLiveSnapshot: null, lastLiveReceivedAt: 0, sendingLive: false, pendingLiveSnapshot: null };
 let lastBroadcastErrorAt = 0;
@@ -306,9 +344,10 @@ function render() {
   if ($('sResend')) $('sResend').onclick = () => { sendPop(); sendClock(true); send('marks', { list: S.marks }); msg('Manadas reenviadas.'); };
 }
 
-async function join(code, host) {
+async function join(code, host, persist = true) {
   if (!S.sb) S.sb = createClient(URL, KEY, { realtime: { params: { eventsPerSecond: 20 } } });
   S.code = code; S.host = host; S.peers = {}; S.marks = []; S.myPos = null; S.incoming = {}; S.incomingLive.clear(); S.sentPop = 0; S.lastClock = ''; S.lastLiveSnapshot = null; S.lastLiveReceivedAt = 0; S.pendingLiveSnapshot = null; S.ready = false;
+  const persistenceFailed = persist && !saveActiveSession(code, host);
   const ch = S.sb.channel('cotw-' + code, { config: { broadcast: { self: false }, presence: { key: me.id } } });
   S.ch = ch;
   ch.on('broadcast', { event: 'pop' }, ({ payload: p }) => {
@@ -364,14 +403,17 @@ async function join(code, host) {
     }
   });
   render();
+  if (persistenceFailed) msg('Sesión activa, pero el navegador no pudo guardar su rol para el próximo recargo.');
 }
 
 async function leave() {
   const ch = S.ch;
+  const sessionCleared = clearActiveSession();
   S.ch = null; S.ready = false; S.code = null; S.host = false; S.peers = {}; S.marks = []; S.myPos = null; S.incoming = {}; S.incomingLive.clear(); S.lastLiveSnapshot = null; S.lastLiveReceivedAt = 0; S.pendingLiveSnapshot = null;
   if (ch) await S.sb.removeChannel(ch);
   history.replaceState(null, '', location.pathname);
   render(); window.GNR.draw();
+  if (!sessionCleared) msg('Saliste, pero no se pudo borrar la restauración automática de esta sesión.');
 }
 
 export function initSession() {
@@ -410,6 +452,12 @@ export function initSession() {
   });
   document.addEventListener('gnr-files', () => { if (S.code) { track(); const p = window.GNR.getPopBuf(); if (S.host && p && p.when !== S.sentPop) sendPop(); } });
   setInterval(() => { if (S.code && S.host) sendClock(false); }, 2000);
-  const q = new URLSearchParams(location.search).get('s');
-  if (q && URL && KEY) msg('Te invitaron a la sesión ' + q.toUpperCase() + ': escribe tu nombre y pulsa «Unirme».');
+  const q = new URLSearchParams(location.search).get('s')?.trim().toUpperCase();
+  const saved = loadActiveSession();
+  if (saved && (!q || q === saved.code) && URL && KEY) {
+    join(saved.code, saved.host, false);
+    msg(`Restaurando tu sesión ${saved.code} como ${saved.host ? 'anfitrión' : 'invitado'}…`);
+  } else if (q && URL && KEY) {
+    msg('Te invitaron a la sesión ' + q + ': escribe tu nombre y pulsa «Unirme».');
+  }
 }
