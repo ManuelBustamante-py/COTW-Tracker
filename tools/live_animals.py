@@ -5,6 +5,7 @@ Solo lectura: no modifica el proceso ni el juego.
 import argparse
 import ctypes
 import ctypes.wintypes as W
+import errno
 import hashlib
 import json
 import struct
@@ -425,6 +426,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+class SingleInstanceHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8765)
@@ -444,13 +449,6 @@ def main():
     pid = find_pid()
     handle = open_process(pid)
     reader = LiveReader(handle, zones, pid)
-    print("Buscando la tabla de animales...", flush=True)
-    try:
-        table, count = reader.find_table()
-        print(f"Encontrada: {hex(table)}, {count} registros.")
-    except Exception as exc:
-        print(str(exc))
-        table = None
 
     Handler.reader = reader
     Handler.allowed_origins = {
@@ -463,13 +461,32 @@ def main():
         f"http://127.0.0.1:{args.port}",
         *args.origin,
     }
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    try:
+        server = SingleInstanceHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", None) == 10048:
+            raise SystemExit(
+                f"El puerto {args.port} ya está ocupado. Cierra la otra ventana del lector "
+                "y ejecuta solo uno por PC."
+            ) from None
+        raise
+
+    print("Buscando la tabla de animales...", flush=True)
+    try:
+        table, count = reader.find_table()
+        print(f"Encontrada: {hex(table)}, {count} registros.")
+    except Exception as exc:
+        print(str(exc))
+        table = None
+
     print(f"Panel interactivo: http://127.0.0.1:{args.port}/")
     print("Mantén esta ventana abierta mientras juegas. Ctrl+C para salir.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nCerrado.")
+    finally:
+        server.server_close()
 
 
 if __name__ == "__main__":

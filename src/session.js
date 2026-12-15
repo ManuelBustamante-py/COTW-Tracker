@@ -250,8 +250,7 @@ function render() {
       </label>
       <div class="row" style="margin-top:8px"><button type="button" id="sHost" style="background:var(--acc);color:#fff;border-color:var(--acc)">Crear sesión (soy anfitrión)</button></div>
       <div class="row" style="margin-top:8px"><input type="text" id="sCode" placeholder="Código" maxlength="8" style="flex:1;text-transform:uppercase"><button type="button" id="sJoin">Unirme</button></div>
-      <div class="row" style="margin-top:8px">${readerDownload}</div>
-      <p class="hint">Para mostrar tu posición en vivo, descarga y ejecuta el lector en el mismo PC donde juegas. El nombre se muestra como etiqueta; no se verifica contra el juego. Si el navegador pide permiso de red local, permítelo.</p>
+      <p class="hint">Después de unirte, los invitados podrán descargar el lector para compartir su posición. El anfitrión debe usar un solo lector local para publicar animales y su posición. El nombre se muestra como etiqueta; no se verifica contra el juego.</p>
       <p class="msg" id="sMsg"></p>`;
     const setHunterName = () => {
       me.name = $('sName').value.trim().slice(0, 32);
@@ -275,8 +274,11 @@ function render() {
   box.innerHTML = `<h3>Sesión ${esc(S.code)}${S.host ? ' · eres anfitrión' : ''}</h3>
     <div class="row"><input type="text" readonly value="${esc(link)}" id="sLink" style="flex:1;font-size:13px"><button type="button" id="sCopy">Copiar link</button></div>
     <ul style="margin:8px 0;padding-left:4px;list-style:none;font-size:14px">${list || '<li class="mute">Conectando…</li>'}</ul>
-    <div class="row"><button type="button" id="sHere">📍 Estoy aquí</button>${S.host ? '<button type="button" id="sResend">Reenviar manadas</button>' : ''}<button type="button" id="sLeave">Salir</button>${readerDownload}</div>
-    <p class="hint">Conectado como <b>${esc(me.name || 'Cazador')}</b>. Con el lector ejecutándose, tu posición aparece como marcador en vivo para los demás.</p>
+    <div class="row"><button type="button" id="sHere">📍 Estoy aquí</button>${S.host ? '<button type="button" id="sResend">Reenviar manadas</button>' : ''}<button type="button" id="sLeave">Salir</button>${S.host ? '' : readerDownload}</div>
+    <p class="hint">${S.host
+      ? 'Como anfitrión, mantén abierto un único lector local: publica tanto los animales como tu posición. No ejecutes también el lector descargable en este PC.'
+      : 'Con el lector descargable ejecutándose en el PC donde juegas, tu posición aparece en vivo para los demás. Ejecuta un solo lector por PC.'} Si el navegador pide permiso de red local, permítelo.</p>
+    <p class="mute" style="font-size:13px">Conectado como <b>${esc(me.name || 'Cazador')}</b>.</p>
     <p class="msg" id="sMsg"></p>`;
   $('sCopy').onclick = async () => { try { await navigator.clipboard.writeText(link); msg('Link copiado.'); } catch (e) { $('sLink').select(); } };
   $('sHere').onclick = () => { msg('Haz clic en el mapa donde estás.'); window.GNR.pick(([x, z]) => { S.myPos = { x, z }; window.GNR.setManualPlayerPosition(S.myPos); track(); msg(''); }); };
