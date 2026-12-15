@@ -365,7 +365,7 @@ async function poll() {
     state.animals = Array.isArray(data.animals)
       ? data.animals.map((animal, index) => ({ ...animal, id: Number.isInteger(animal.id) ? animal.id : index }))
       : [];
-    trackAnimalMovement(state.animals, state);
+    if (data.fallStateAuthoritative !== true) trackAnimalMovement(state.animals, state);
     state.player = data.player
       && Number.isFinite(data.player.x)
       && Number.isFinite(data.player.y)

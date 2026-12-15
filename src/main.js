@@ -102,7 +102,7 @@ setInterval(()=>{
   liveSnapshotStale=true;
 },2000);
 function setLocalLiveSnapshot(snapshot){
-  trackAnimalMovement(snapshot.animals,liveMovementState);
+  if(snapshot.fallStateAuthoritative!==true)trackAnimalMovement(snapshot.animals,liveMovementState);
   setLivePlayerPosition(snapshot.player);
   setLiveSnapshot({...snapshot,fallStateAuthoritative:true});
 }

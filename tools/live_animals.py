@@ -25,6 +25,9 @@ PAGE_READWRITE = 0x04
 PAGE_EXECUTE_READWRITE = 0x40
 MEM_PRIVATE = 0x20000
 STRIDE = 0x310
+CARCASS_STATE_OFFSET = 0xBC
+# Live records use this float32 sentinel; confirmed carcasses carry another value.
+NO_CARCASS_STATE_BITS = 0x7F7FFFFF
 PLAYER_POSITION_RVAS = {
     "9E8FDDAF4BFDF3A11B3F139142B67539F3BA76F4747DE2CD1F89755FDBAD882F": 0x2683640,
 }
@@ -181,10 +184,11 @@ class LiveReader:
         x, y, z = struct.unpack("<3f", position)
         if not (-12700 < x < -2300 and -50 < y < 1200 and 4500 < z < 13700):
             return None
-        extra = read_memory(self.handle, address + 0x54, 8)
-        weight = score = 0
-        if extra:
-            weight, score = struct.unpack("<2f", extra)
+        extra = read_memory(self.handle, address + 0x54, CARCASS_STATE_OFFSET - 0x54 + 4)
+        if not extra or len(extra) != CARCASS_STATE_OFFSET - 0x54 + 4:
+            return None
+        weight, score = struct.unpack_from("<2f", extra)
+        carcass_state = struct.unpack_from("<I", extra, CARCASS_STATE_OFFSET - 0x54)[0]
         return {
             "species": species,
             "x": round(x, 2),
@@ -192,6 +196,7 @@ class LiveReader:
             "z": round(z, 2),
             "weight": round(weight, 1) if np.isfinite(weight) else 0,
             "score": round(score, 1) if np.isfinite(score) else 0,
+            "fallen": carcass_state != NO_CARCASS_STATE_BITS,
         }
 
     def validate(self, address):
@@ -338,6 +343,7 @@ class LiveReader:
                 "count": len(animals),
                 "updated": self.updated,
                 "animals": animals,
+                "fallStateAuthoritative": True,
                 "player": self.player_position(),
                 "player_error": self.player_error,
             }
