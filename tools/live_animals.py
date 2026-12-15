@@ -12,8 +12,9 @@ import struct
 import subprocess
 import threading
 import time
-from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs
 
 import numpy as np
 
@@ -321,10 +322,10 @@ class LiveReader:
                 block_base += block_size
         raise RuntimeError("No encontré la tabla de animales. ¿Está cargada una reserva y sigue abierto el juego?")
 
-    def snapshot(self):
+    def snapshot(self, force_refresh=False):
         with self.snapshot_lock:
             now = time.monotonic()
-            if self.cached_payload and now - self.last_snapshot < 1:
+            if not force_refresh and self.cached_payload and now - self.last_snapshot < 1:
                 return self.cached_payload
             if self.table is None:
                 self.table, self.count = self.find_table()
@@ -360,6 +361,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        query = parse_qs(self.path.partition("?")[2])
         static_files = {
             "/": Path(__file__).with_name("live_panel.html"),
             "/live_panel.js": Path(__file__).with_name("live_panel.js"),
@@ -401,7 +403,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403, "Origin not allowed; pass --origin to allow this app")
             return
         try:
-            payload = self.reader.snapshot()
+            payload = self.reader.snapshot(force_refresh=query.get("refresh") == ["1"])
         except Exception as exc:
             payload = {"ok": False, "error": str(exc)}
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -416,7 +418,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_OPTIONS(self):
-        if self.path != "/api/live":
+        if self.path.split("?", 1)[0] != "/api/live":
             self.send_error(404)
             return
         origin = self.headers.get("Origin")

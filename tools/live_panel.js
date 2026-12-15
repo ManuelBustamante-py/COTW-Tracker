@@ -25,6 +25,7 @@ const MAP_WIDTH = 1058;
 const MAP_HEIGHT = 939;
 const FETCH_INTERVAL = 1500;
 const LIST_LIMIT = 100;
+const FALLEN_FILTER = '__fallen__';
 const canvas = document.querySelector('#map');
 const ctx = canvas.getContext('2d');
 const image = new Image();
@@ -44,6 +45,11 @@ const state = {
   drag: null,
   pointerMoved: false,
 };
+let pollTimer = null;
+let pollInFlight = false;
+let pollRequested = false;
+let pollForceRefresh = false;
+let refreshButtonTimeout = null;
 
 const $ = selector => document.querySelector(selector);
 const readableName = key => SPECIES_NAMES[key] || key.replaceAll('_', ' ');
@@ -63,6 +69,33 @@ function status(text, kind = '') {
   const el = $('#connection');
   el.textContent = text;
   el.className = kind;
+}
+
+function resetRefreshButton() {
+  const button = $('#refreshLive');
+  button.disabled = false;
+  button.textContent = '↻ Actualizar';
+  if (refreshButtonTimeout) {
+    clearTimeout(refreshButtonTimeout);
+    refreshButtonTimeout = null;
+  }
+}
+
+function requestManualRefresh() {
+  const button = $('#refreshLive');
+  button.disabled = true;
+  button.textContent = 'Actualizando…';
+  if (refreshButtonTimeout) clearTimeout(refreshButtonTimeout);
+  refreshButtonTimeout = setTimeout(resetRefreshButton, 5000);
+
+  if (EMBEDDED) {
+    window.parent.postMessage({ type: 'cotw-live-refresh-request' }, window.location.origin);
+    return;
+  }
+  pollForceRefresh = true;
+  if (pollTimer) clearTimeout(pollTimer);
+  if (pollInFlight) pollRequested = true;
+  else poll();
 }
 
 function resizeCanvas() {
@@ -104,11 +137,13 @@ function filteredAnimals() {
   const trophy = $('#trophyFilter').value;
   const search = $('#search').value.trim().toLocaleLowerCase();
   return state.animals.filter(animal => {
-    if (species && animal.species !== species) return false;
+    if (species === FALLEN_FILTER) {
+      if (animal.fallen !== true) return false;
+    } else if (species && animal.species !== species) return false;
     if (trophy === 'scored' && !(animal.score > 0)) return false;
     if (trophy === 'diamond' && !isDiamondPotential(animal)) return false;
     if (!search) return true;
-    const text = `${readableName(animal.species)} ${animal.species} ${animal.id} ${animal.x} ${animal.z} ${animal.weight} ${animal.score} ${isDiamondPotential(animal) ? 'diamante trofeo' : ''}`.toLocaleLowerCase();
+    const text = `${readableName(animal.species)} ${animal.species} ${animal.id} ${animal.x} ${animal.z} ${animal.weight} ${animal.score} ${animal.fallen ? 'abatida' : ''} ${isDiamondPotential(animal) ? 'diamante trofeo' : ''}`.toLocaleLowerCase();
     return text.includes(search);
   });
 }
@@ -117,12 +152,16 @@ function refreshSpeciesOptions() {
   const select = $('#species');
   const selected = select.value;
   const species = [...new Set(state.animals.map(a => a.species))].sort((a, b) => readableName(a).localeCompare(readableName(b), 'es'));
-  select.replaceChildren(new Option('Todas las especies', ''));
+  const fallenCount = state.animals.filter(animal => animal.fallen === true).length;
+  select.replaceChildren(
+    new Option('Todas las especies', ''),
+    new Option(`Criaturas abatidas (${fallenCount})`, FALLEN_FILTER),
+  );
   for (const key of species) {
     const count = state.animals.filter(a => a.species === key).length;
     select.add(new Option(`${readableName(key)} (${count})`, key));
   }
-  if (species.includes(selected)) select.value = selected;
+  if (selected === FALLEN_FILTER || species.includes(selected)) select.value = selected;
 }
 
 function renderList(animals) {
@@ -357,8 +396,16 @@ function selectAt(x, y) {
 }
 
 async function poll() {
+  if (pollInFlight) {
+    pollRequested = true;
+    return;
+  }
+  pollTimer = null;
+  pollInFlight = true;
   try {
-    const response = await fetch('/api/live', { cache: 'no-store' });
+    const url = pollForceRefresh ? '/api/live?refresh=1' : '/api/live';
+    pollForceRefresh = false;
+    const response = await fetch(url, { cache: 'no-store' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     if (!data.ok) throw new Error(data.error || 'El lector no está listo');
@@ -382,7 +429,11 @@ async function poll() {
   } catch (error) {
     status(`Sin conexión · ${error.message || 'inicia live_animals.bat'}`, 'error');
   } finally {
-    setTimeout(poll, FETCH_INTERVAL);
+    pollInFlight = false;
+    const refreshImmediately = pollRequested;
+    pollRequested = false;
+    pollTimer = setTimeout(poll, refreshImmediately ? 0 : FETCH_INTERVAL);
+    if (!refreshImmediately) resetRefreshButton();
   }
 }
 
@@ -417,6 +468,7 @@ function receiveParentSnapshot(event) {
   if (payload.ok === false) status(payload.error || 'El lector del anfitrión no está disponible.', 'error');
   else status(`EN VIVO · ${state.animals.length.toLocaleString('es-CL')} animales`, 'online');
   draw();
+  resetRefreshButton();
 }
 
 $('#species').addEventListener('change', () => {
@@ -431,6 +483,7 @@ $('#trophyFilter').addEventListener('change', () => {
   setListOpen(hasActiveFilters());
   draw();
 });
+$('#refreshLive').addEventListener('click', requestManualRefresh);
 $('#toggleList').addEventListener('click', () => {
   setListOpen(!$('#listCard').classList.contains('open'));
 });

@@ -38,6 +38,11 @@ const saveUi=()=>{try{localStorage.setItem(K,JSON.stringify(ui))}catch(e){}};
 const saveMarks=()=>{try{localStorage.setItem(KM,JSON.stringify(marks))}catch(e){}};
 
 const liveFrame=$('liveViewFrame');
+let requestLiveRefresh=null;
+window.addEventListener('message',event=>{
+  if(event.origin!==location.origin||event.source!==liveFrame?.contentWindow)return;
+  if(event.data?.type==='cotw-live-refresh-request')requestLiveRefresh?.();
+});
 function postLiveSnapshot(){
   if(lastLiveSnapshot&&liveFrame&&liveFrame.contentWindow){
     liveFrame.contentWindow.postMessage({type:'cotw-live-snapshot',payload:lastLiveSnapshot},location.origin);
@@ -486,54 +491,74 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&addMode)$('addMode'
     for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;$('status').textContent=`Cargando zonas… ${(got/1e6).toFixed(1)} MB`}
     Z=JSON.parse(await new Blob(parts).text());$('status').hidden=true;
     renderSched();refresh();if(ui.live&&ui.live.t0)$('live').onclick(null,ui.live);if(!window.GNR_DESKTOP)await restore();
+    let livePollTimer=null,livePollInFlight=false,livePollPending=false,livePollForceRefresh=false;
     const pollLive=async()=>{
-      const session=window.GNR.getSessionInfo&&window.GNR.getSessionInfo();
-      if(session&&session.code&&!session.host){
+      if(livePollInFlight){livePollPending=true;return}
+      livePollTimer=null;
+      livePollInFlight=true;
+      const forceRefresh=livePollForceRefresh;
+      livePollForceRefresh=false;
+      try{
+        const session=window.GNR.getSessionInfo&&window.GNR.getSessionInfo();
+        if(session&&session.code&&!session.host){
+          try{
+            const url=`http://127.0.0.1:8765/api/live${forceRefresh?'?refresh=1':''}`;
+            const r=await fetch(url,{cache:'no-store'});
+            if(!r.ok)throw new Error(`HTTP ${r.status}`);
+            const d=await r.json();
+            if(!d.ok)throw new Error(d.error||'Lectura local no disponible');
+            setLivePlayerPosition(d.player);
+          }catch(e){
+            setLivePlayerPosition(null);
+          }
+          if(!liveAnimals.length&&!lastLiveSnapshot)$('liveStatus').textContent='Esperando los animales en vivo del anfitrión…';
+          return;
+        }
         try{
-          const r=await fetch('http://127.0.0.1:8765/api/live',{cache:'no-store'});
+          const url=`http://127.0.0.1:8765/api/live${forceRefresh?'?refresh=1':''}`;
+          const r=await fetch(url,{cache:'no-store'});
           if(!r.ok)throw new Error(`HTTP ${r.status}`);
           const d=await r.json();
-          if(!d.ok)throw new Error(d.error||'Lectura local no disponible');
-          setLivePlayerPosition(d.player);
+          if(!d.ok)throw new Error(d.error||'Lectura no disponible');
+          const snapshot={ok:true,count:d.count,updated:d.updated,animals:Array.isArray(d.animals)?d.animals:[],fallStateAuthoritative:d.fallStateAuthoritative===true,player:d.player||null,player_error:d.player_error||''};
+          setLocalLiveSnapshot(snapshot);
+          if(window.GNR.publishLiveSnapshot){
+            Promise.resolve(window.GNR.publishLiveSnapshot(snapshot)).catch(error=>{
+              console.error('No se pudo compartir la lectura de animales:',error);
+              $('liveStatus').textContent='Lectura local activa, pero no se pudo compartir con la sesión.';
+            });
+          }
         }catch(e){
-          setLivePlayerPosition(null);
+          const detail=e instanceof TypeError
+            ? `No se pudo conectar al lector. Comprueba que esté abierto y permite el acceso a 127.0.0.1 para ${location.origin}; en Chrome/Brave 145+ activa “Apps en el dispositivo” (no basta “Red local”).`
+            : `${e.message||'Lector no disponible'}; ejecuta tools\\live_animals.bat`;
+          const snapshot={ok:false,count:0,updated:Math.floor(Date.now()/1000),animals:[],player:null,player_error:'',error:detail};
+          setLocalLiveSnapshot(snapshot);
+          if(window.GNR.publishLiveSnapshot){
+            Promise.resolve(window.GNR.publishLiveSnapshot(snapshot)).catch(error=>{
+              console.error('No se pudo compartir el estado del lector:',error);
+            });
+          }
         }
-        if(!liveAnimals.length&&!lastLiveSnapshot)$('liveStatus').textContent='Esperando los animales en vivo del anfitrión…';
-        setTimeout(pollLive,1500);
-        return;
+      }finally{
+        livePollInFlight=false;
+        const delay=livePollPending?0:1500;
+        livePollPending=false;
+        livePollTimer=setTimeout(pollLive,delay);
       }
-      try{
-        const r=await fetch('http://127.0.0.1:8765/api/live',{cache:'no-store'});
-        if(!r.ok)throw new Error(`HTTP ${r.status}`);
-        const d=await r.json();
-        if(!d.ok)throw new Error(d.error||'Lectura no disponible');
-        const snapshot={ok:true,count:d.count,updated:d.updated,animals:Array.isArray(d.animals)?d.animals:[],player:d.player||null,player_error:d.player_error||''};
-        setLocalLiveSnapshot(snapshot);
-        if(window.GNR.publishLiveSnapshot){
-          Promise.resolve(window.GNR.publishLiveSnapshot(snapshot)).catch(error=>{
-            console.error('No se pudo compartir la lectura de animales:',error);
-            $('liveStatus').textContent='Lectura local activa, pero no se pudo compartir con la sesión.';
-          });
-        }
-      }catch(e){
-        const detail=e instanceof TypeError
-          ? `No se pudo conectar al lector. Comprueba que esté abierto y permite el acceso a 127.0.0.1 para ${location.origin}; en Chrome/Brave 145+ activa “Apps en el dispositivo” (no basta “Red local”).`
-          : `${e.message||'Lector no disponible'}; ejecuta tools\\live_animals.bat`;
-        const snapshot={ok:false,count:0,updated:Math.floor(Date.now()/1000),animals:[],player:null,player_error:'',error:detail};
-        setLocalLiveSnapshot(snapshot);
-        if(window.GNR.publishLiveSnapshot){
-          Promise.resolve(window.GNR.publishLiveSnapshot(snapshot)).catch(error=>{
-            console.error('No se pudo compartir el estado del lector:',error);
-          });
-        }
-      }
-      setTimeout(pollLive,1500);
+    };
+    requestLiveRefresh=()=>{
+      livePollForceRefresh=true;
+      if(livePollTimer)clearTimeout(livePollTimer);
+      if(livePollInFlight){livePollPending=true;return}
+      pollLive();
     };
     pollLive();
     Object.assign(window.GNR,{loadFiles,msgSave,draw,ui,refresh,
       setLive:on=>{if(on&&!live)$('live').onclick();if(!on&&live)$('live').onclick()},isLive:()=>!!live,getLive:()=>live,
       setClock:(st)=>{ if(st.live){if(live)clearInterval(liveT);$('live').onclick(null,{h0:st.h0,t0:st.t0})}else{if(live)$('live').onclick();ui.h=st.h;renderClock();draw()} },
       receiveLiveSnapshot:setLiveSnapshot,
+      refreshLiveSnapshot:requestLiveRefresh,
       getPopBuf:()=>popBuf,getPlayer:()=>player,setLivePlayerPosition,setManualPlayerPosition,pick:cb=>{pickCb=cb;vp.classList.add('add')},toImg,centerOn,
       ready:true});document.dispatchEvent(new Event('gnr-ready'));
   }catch(e){$('status').textContent='No se pudieron cargar las zonas del mapa. Recarga la página.'}
