@@ -52,11 +52,16 @@ header .in{height:100%;display:flex;align-items:center;justify-content:space-bet
 header nav{display:flex;gap:4px}
 header nav a{color:#e9dcc8;font-weight:600;font-size:14px;text-decoration:none;padding:6px 10px;border-radius:8px}
 header nav a:hover{background:#ffffff14;color:#fff}
+header nav #toggleLiveView{min-height:32px;padding:4px 9px;background:var(--acc);border-color:var(--acc);color:#fff;font-size:12px}
 @media(max-width:640px){header nav a:not(:first-child){display:none}.brand h1{font-size:18px}}
 
 /* ---------- aplicación: mapa + panel ---------- */
 .app{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:12px;padding:12px;height:calc(100dvh - var(--hdr))}
 .app>section{min-height:0}
+#liveView{display:none;height:calc(100dvh - var(--hdr))}
+#liveView iframe{display:block;width:100%;height:100%;border:0}
+body.live-view .app,body.live-view .band,body.live-view footer{display:none!important}
+body.live-view #liveView{display:block}
 aside{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px;scrollbar-width:thin;scrollbar-gutter:stable}
 @media(max-width:1000px){.app{grid-template-columns:minmax(0,1fr);height:auto}#vp{height:72dvh!important}aside{overflow:visible;padding:0}}
 
@@ -167,7 +172,7 @@ body.ovm #detail .zt,body.ovm #detail details,body.ovm #velF{display:none}body.o
 
 <header><div class="in">
   <div class="brand"><img src="/icon-192.png" alt=""><div><span>COTW Tracker</span><h1>Goodnight Ranch</h1></div></div>
-  <nav><a href="#trofeos">Trofeos</a><a href="#horarios">Horarios</a><a href="#como">Cómo funciona</a></nav>
+  <nav><a href="#trofeos">Trofeos</a><a href="#horarios">Horarios</a><a href="#como">Cómo funciona</a><button type="button" id="toggleLiveView" aria-pressed="false" aria-controls="liveView">Vista 2 · En vivo</button></nav>
 </div></header>
 
 <div id="ovBar"><span class="t">Goodnight Ranch</span></div>
@@ -254,6 +259,10 @@ body.ovm #detail .zt,body.ovm #detail details,body.ovm #velF{display:none}body.o
     </details>
   </aside>
 </main>
+
+<div id="liveView" aria-label="Mapa de animales del anfitrión">
+  <iframe id="liveViewFrame" title="Vista de animales en vivo compartidos"></iframe>
+</div>
 
 <section class="band" id="trofeos"><div class="wrap">
   <h2>Tus mejores trofeos</h2>

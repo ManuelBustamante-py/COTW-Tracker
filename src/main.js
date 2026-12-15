@@ -1,6 +1,7 @@
 window.GNR=window.GNR||{};
 import { readSaveFile } from './adf.js';
 import { DIAMOND_TROPHY_SCORES } from './trophy_scores.js';
+import { trackAnimalMovement } from './live_movement.js';
 
 const SP={
  scimitar_horned_oryx:{n:'Órix de cimitarra',c:6,go:1,cal:'7mm Magnum / .270'},
@@ -27,13 +28,80 @@ const f1=n=>n.toLocaleString('es-CL',{maximumFractionDigits:1,minimumFractionDig
 const hh=h=>{let m=Math.floor(h*60+1e-6)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
 let pickCb=null,popBuf=null;
 let Z=null,save=null,player=null,gameHour=null,sel=null,playing=null;
-let liveAnimals=[];
+let liveAnimals=[],lastLiveSnapshot=null,lastLiveSnapshotAt=0,liveSnapshotStale=false;
+const liveMovementState={movementById:new Map(),lastMovementSampleAt:null};
 const K='gnr-app-v2',KM='gnr-map-v1';
 let ui={sp:'scimitar_horned_oryx',h:21.5,lHerds:1,lAll:0,lSpawn:0,lMe:1,lMarks:1,lGrid:0,lNext:1,lRoads:1,adv:1,vel:1,nav:null,autoClk:1,sort:'best',base:'relief'};
 try{Object.assign(ui,JSON.parse(localStorage.getItem(K)||'{}'))}catch(e){}
 let marks={m:[]};try{marks=Object.assign(marks,JSON.parse(localStorage.getItem(KM)||'{}'))}catch(e){}
 const saveUi=()=>{try{localStorage.setItem(K,JSON.stringify(ui))}catch(e){}};
 const saveMarks=()=>{try{localStorage.setItem(KM,JSON.stringify(marks))}catch(e){}};
+
+const liveFrame=$('liveViewFrame');
+function postLiveSnapshot(){
+  if(lastLiveSnapshot&&liveFrame&&liveFrame.contentWindow){
+    liveFrame.contentWindow.postMessage({type:'cotw-live-snapshot',payload:lastLiveSnapshot},location.origin);
+  }
+}
+function setLiveSnapshot(snapshot){
+  if(!snapshot||!Array.isArray(snapshot.animals))return;
+  lastLiveSnapshot=snapshot;
+  lastLiveSnapshotAt=Date.now();
+  liveSnapshotStale=false;
+  liveAnimals=snapshot.animals;
+  $('liveStatus').textContent=snapshot.ok===false
+    ? `Sin conexión (${snapshot.error||'lector no disponible'}).`
+    : `Conectado · ${snapshot.count||liveAnimals.length} posiciones leídas.`;
+  draw();
+  postLiveSnapshot();
+}
+setInterval(()=>{
+  const session=window.GNR.getSessionInfo&&window.GNR.getSessionInfo();
+  if(
+    !session
+    || !session.code
+    || session.host
+    || !liveAnimals.length
+    || !lastLiveSnapshotAt
+    || liveSnapshotStale
+    || Date.now()-lastLiveSnapshotAt<10000
+  )return;
+  setLiveSnapshot({
+    ok:false,
+    count:0,
+    updated:Math.floor(Date.now()/1000),
+    animals:[],
+    player:null,
+    player_error:'',
+    error:'Sin actualizaciones recientes del anfitrión.',
+    fallStateAuthoritative:true,
+  });
+  liveSnapshotStale=true;
+},2000);
+function setLocalLiveSnapshot(snapshot){
+  trackAnimalMovement(snapshot.animals,liveMovementState);
+  setLiveSnapshot({...snapshot,fallStateAuthoritative:true});
+}
+if(liveFrame){
+  liveFrame.addEventListener('load',postLiveSnapshot);
+  window.addEventListener('message',event=>{
+    if(event.origin!==location.origin||event.source!==liveFrame.contentWindow)return;
+    if(event.data?.type==='cotw-live-ready')postLiveSnapshot();
+  });
+}
+const liveViewToggle=$('toggleLiveView');
+if(liveViewToggle){
+  liveViewToggle.addEventListener('click',()=>{
+    const active=document.body.classList.toggle('live-view');
+    liveViewToggle.setAttribute('aria-pressed',String(active));
+    liveViewToggle.textContent=active?'Vista 1 · Manadas':'Vista 2 · En vivo';
+    if(active&&liveFrame.dataset.loaded!=='true'){
+      liveFrame.src='/tools/live_panel.html';
+      liveFrame.dataset.loaded='true';
+    }
+    if(active)postLiveSnapshot();
+  });
+}
 
 $('sp').innerHTML=Object.entries(SP).sort((a,b)=>a[1].n.localeCompare(b[1].n)).map(([k,v])=>`<option value="${k}">${v.n}${v.go?' (Gran Uno)':''}</option>`).join('');
 
@@ -395,17 +463,33 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&addMode)$('addMode'
     Z=JSON.parse(await new Blob(parts).text());$('status').hidden=true;
     renderSched();refresh();if(ui.live&&ui.live.t0)$('live').onclick(null,ui.live);if(!window.GNR_DESKTOP)await restore();
     const pollLive=async()=>{
+      const session=window.GNR.getSessionInfo&&window.GNR.getSessionInfo();
+      if(session&&session.code&&!session.host){
+        if(!liveAnimals.length&&!liveSnapshotStale)$('liveStatus').textContent='Esperando los animales en vivo del anfitrión…';
+        setTimeout(pollLive,1500);
+        return;
+      }
       try{
         const r=await fetch('http://127.0.0.1:8765/api/live',{cache:'no-store'});
         if(!r.ok)throw new Error(`HTTP ${r.status}`);
         const d=await r.json();
         if(!d.ok)throw new Error(d.error||'Lectura no disponible');
-        liveAnimals=Array.isArray(d.animals)?d.animals:[];
-        $('liveStatus').textContent=`Conectado · ${d.count} posiciones leídas. Los puntos blancos muestran la especie elegida cerca de ti.`;
-        draw();
+        const snapshot={ok:true,count:d.count,updated:d.updated,animals:Array.isArray(d.animals)?d.animals:[],player:d.player||null,player_error:d.player_error||''};
+        setLocalLiveSnapshot(snapshot);
+        if(window.GNR.publishLiveSnapshot){
+          Promise.resolve(window.GNR.publishLiveSnapshot(snapshot)).catch(error=>{
+            console.error('No se pudo compartir la lectura de animales:',error);
+            $('liveStatus').textContent='Lectura local activa, pero no se pudo compartir con la sesión.';
+          });
+        }
       }catch(e){
-        liveAnimals=[];
-        $('liveStatus').textContent=`Sin conexión (${e.message||'lector no disponible'}). Ejecuta tools\\live_animals.bat y deja abierta la ventana.`;
+        const snapshot={ok:false,count:0,updated:Math.floor(Date.now()/1000),animals:[],player:null,player_error:'',error:`${e.message||'lector no disponible'}; ejecuta tools\\live_animals.bat`};
+        setLocalLiveSnapshot(snapshot);
+        if(window.GNR.publishLiveSnapshot){
+          Promise.resolve(window.GNR.publishLiveSnapshot(snapshot)).catch(error=>{
+            console.error('No se pudo compartir el estado del lector:',error);
+          });
+        }
       }
       setTimeout(pollLive,1500);
     };
@@ -413,6 +497,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&addMode)$('addMode'
     Object.assign(window.GNR,{loadFiles,msgSave,draw,ui,refresh,
       setLive:on=>{if(on&&!live)$('live').onclick();if(!on&&live)$('live').onclick()},isLive:()=>!!live,getLive:()=>live,
       setClock:(st)=>{ if(st.live){if(live)clearInterval(liveT);$('live').onclick(null,{h0:st.h0,t0:st.t0})}else{if(live)$('live').onclick();ui.h=st.h;renderClock();draw()} },
+      receiveLiveSnapshot:setLiveSnapshot,
       getPopBuf:()=>popBuf,getPlayer:()=>player,pick:cb=>{pickCb=cb;vp.classList.add('add')},toImg,centerOn,
       ready:true});document.dispatchEvent(new Event('gnr-ready'));
   }catch(e){$('status').textContent='No se pudieron cargar las zonas del mapa. Recarga la página.'}

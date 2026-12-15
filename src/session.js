@@ -8,18 +8,198 @@ const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const COLORS = ['#e8662a', '#2a8bd6', '#d6336c', '#2e9e4f', '#9b6fd6', '#e0a100', '#14b8a6', '#f43f5e'];
 const CHUNK = 30000;
+const LIVE_CHUNK = 24000;
+const LIVE_MAX_CHUNKS = 64;
+const LIVE_MAX_BYTES = LIVE_CHUNK * LIVE_MAX_CHUNKS;
 
 const K = 'gnr-session-v1';
 let me = { id: Math.random().toString(36).slice(2, 10), name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)] };
 try { Object.assign(me, JSON.parse(localStorage.getItem(K) || '{}')); } catch (e) {}
 const saveMe = () => { try { localStorage.setItem(K, JSON.stringify(me)); } catch (e) {} };
 
-const S = { sb: null, ch: null, ready: false, code: null, host: false, peers: {}, marks: [], incoming: {}, sentPop: 0, myPos: null, lastClock: '' };
+const S = { sb: null, ch: null, ready: false, code: null, host: false, peers: {}, marks: [], incoming: {}, incomingLive: new Map(), sentPop: 0, myPos: null, lastClock: '', lastLiveSnapshot: null, lastLiveReceivedAt: 0, sendingLive: false, pendingLiveSnapshot: null };
 
 const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = (s) => { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
 const send = (event, payload) => S.ch && S.ready && S.ch.send({ type: 'broadcast', event, payload });
 const msg = (t) => { const m = $('sMsg'); if (m) m.textContent = t; };
+
+function cleanLiveSnapshot(value) {
+  if (!value || typeof value !== 'object' || !Array.isArray(value.animals) || value.animals.length > 5000) return null;
+  const animals = value.animals.filter((animal) => (
+    animal
+    && Number.isInteger(animal.id)
+    && typeof animal.species === 'string'
+    && animal.species.length <= 80
+    && Number.isFinite(animal.x)
+    && Number.isFinite(animal.y)
+    && Number.isFinite(animal.z)
+  )).map((animal) => ({
+    id: animal.id,
+    species: animal.species,
+    x: animal.x,
+    y: animal.y,
+    z: animal.z,
+    weight: Number.isFinite(animal.weight) ? animal.weight : 0,
+    score: Number.isFinite(animal.score) ? animal.score : 0,
+    fallen: animal.fallen === true,
+  }));
+  const p = value.player;
+  const player = p
+    && Number.isFinite(p.x)
+    && Number.isFinite(p.y)
+    && Number.isFinite(p.z)
+    ? {
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      updated: Number.isFinite(p.updated)
+        ? p.updated
+        : Number.isFinite(value.updated) ? value.updated : Math.floor(Date.now() / 1000),
+    }
+    : null;
+  return {
+    ok: value.ok !== false,
+    count: animals.length,
+    updated: Number.isFinite(value.updated) ? value.updated : Math.floor(Date.now() / 1000),
+    animals,
+    player,
+    fallStateAuthoritative: value.fallStateAuthoritative === true,
+    player_error: typeof value.player_error === 'string' ? value.player_error.slice(0, 200) : '',
+    error: typeof value.error === 'string' ? value.error.slice(0, 200) : '',
+  };
+}
+
+async function encodeLiveSnapshot(snapshot) {
+  const raw = new TextEncoder().encode(JSON.stringify(snapshot));
+  if (typeof CompressionStream === 'function') {
+    const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'));
+    const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
+    if (compressed.length < raw.length) return { encoding: 'gzip', data: b64(compressed) };
+  }
+  return { encoding: 'identity', data: b64(raw) };
+}
+
+async function broadcastLiveSnapshot(snapshot) {
+  const channel = S.ch;
+  const encoded = await encodeLiveSnapshot(snapshot);
+  const total = Math.ceil(encoded.data.length / LIVE_CHUNK);
+  if (total > LIVE_MAX_CHUNKS) {
+    msg('La lectura en vivo es demasiado grande para compartirla.');
+    return;
+  }
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const sentAt = Date.now();
+  for (let index = 0; index < total; index++) {
+    if (channel !== S.ch || !S.ready) return;
+    await send('live-snapshot', {
+      id,
+      index,
+      total,
+      encoding: encoded.encoding,
+      sentAt,
+      data: encoded.data.slice(index * LIVE_CHUNK, (index + 1) * LIVE_CHUNK),
+    });
+    if (index + 1 < total) await new Promise((resolve) => setTimeout(resolve, 70));
+  }
+}
+
+async function sendLiveSnapshot(snapshot) {
+  if (!S.code || !S.host || !S.ready || !S.ch) return;
+  if (S.sendingLive) {
+    S.pendingLiveSnapshot = snapshot;
+    return;
+  }
+  S.sendingLive = true;
+  let next = snapshot;
+  try {
+    while (next && S.code && S.host && S.ready) {
+      await broadcastLiveSnapshot(next);
+      next = S.pendingLiveSnapshot;
+      S.pendingLiveSnapshot = null;
+    }
+  } catch (error) {
+    S.pendingLiveSnapshot = null;
+    throw error;
+  } finally {
+    S.sendingLive = false;
+  }
+}
+
+function receiveLiveChunk(payload) {
+  if (
+    !payload
+    || typeof payload.id !== 'string'
+    || !Number.isInteger(payload.index)
+    || !Number.isInteger(payload.total)
+    || payload.total < 1
+    || payload.total > LIVE_MAX_CHUNKS
+    || payload.index < 0
+    || payload.index >= payload.total
+    || !Number.isFinite(payload.sentAt)
+    || !['gzip', 'identity'].includes(payload.encoding)
+    || typeof payload.data !== 'string'
+    || payload.data.length > LIVE_CHUNK
+  ) return;
+
+  const now = Date.now();
+  for (const [id, box] of S.incomingLive) {
+    if (now - box.startedAt > 10000) S.incomingLive.delete(id);
+  }
+  let box = S.incomingLive.get(payload.id);
+  if (!box) {
+    while (S.incomingLive.size >= 4) S.incomingLive.delete(S.incomingLive.keys().next().value);
+    box = {
+      parts: new Array(payload.total),
+      total: payload.total,
+      encoding: payload.encoding,
+      sentAt: payload.sentAt,
+      got: 0,
+      bytes: 0,
+      startedAt: now,
+    };
+    S.incomingLive.set(payload.id, box);
+  }
+  if (box.total !== payload.total || box.encoding !== payload.encoding || box.sentAt !== payload.sentAt) {
+    S.incomingLive.delete(payload.id);
+    return;
+  }
+  if (box.parts[payload.index] === undefined) {
+    box.parts[payload.index] = payload.data;
+    box.got++;
+    box.bytes += payload.data.length;
+  }
+  if (box.bytes > LIVE_MAX_BYTES) {
+    S.incomingLive.delete(payload.id);
+    return;
+  }
+  if (box.got !== box.total) return;
+
+  S.incomingLive.delete(payload.id);
+  void decodeLiveSnapshot(box);
+}
+
+async function decodeLiveSnapshot(box) {
+  try {
+    const bytes = unb64(box.parts.join(''));
+    let stream = new Blob([bytes]).stream();
+    if (box.encoding === 'gzip') {
+      if (typeof DecompressionStream !== 'function') throw new Error('El navegador no admite datos comprimidos.');
+      stream = stream.pipeThrough(new DecompressionStream('gzip'));
+    }
+    const text = await new Response(stream).text();
+    if (text.length > 2000000) throw new Error('La lectura en vivo recibida supera el tamaño permitido.');
+    const value = JSON.parse(text);
+    const snapshot = cleanLiveSnapshot(value);
+    if (!snapshot) throw new Error('La lectura recibida tiene un formato inválido.');
+    if (box.sentAt <= S.lastLiveReceivedAt) return;
+    S.lastLiveReceivedAt = box.sentAt;
+    if (!S.host && window.GNR.receiveLiveSnapshot) window.GNR.receiveLiveSnapshot(snapshot);
+  } catch (error) {
+    console.error('No se pudo procesar la lectura en vivo compartida:', error);
+    msg(error.message || 'No se pudo procesar la lectura en vivo compartida.');
+  }
+}
 
 function sendPop() {
   const p = window.GNR.getPopBuf && window.GNR.getPopBuf();
@@ -54,7 +234,7 @@ function render() {
   }
   if (!S.code) {
     box.innerHTML = `<h3>Sesión compartida</h3>
-      <p class="mute" style="font-size:13px;margin:0 0 8px">El anfitrión de la partida crea la sesión y comparte el link. Los demás ven sus manadas, la hora y dónde está cada uno, en vivo.</p>
+      <p class="mute" style="font-size:13px;margin:0 0 8px">El anfitrión crea la sesión y comparte el link. Los demás ven sus manadas, la hora, los jugadores y, si el anfitrión ejecuta el lector local, sus animales en vivo.</p>
       <input type="text" id="sName" placeholder="Tu nombre en el mapa" maxlength="20" value="${esc(me.name)}">
       <div class="row" style="margin-top:8px"><button type="button" id="sHost" style="background:var(--acc);color:#fff;border-color:var(--acc)">Crear sesión (soy anfitrión)</button></div>
       <div class="row" style="margin-top:8px"><input type="text" id="sCode" placeholder="Código" maxlength="8" style="flex:1;text-transform:uppercase"><button type="button" id="sJoin">Unirme</button></div>
@@ -81,7 +261,7 @@ function render() {
 
 async function join(code, host) {
   if (!S.sb) S.sb = createClient(URL, KEY, { realtime: { params: { eventsPerSecond: 20 } } });
-  S.code = code; S.host = host; S.peers = {}; S.marks = []; S.incoming = {}; S.sentPop = 0; S.lastClock = ''; S.ready = false;
+  S.code = code; S.host = host; S.peers = {}; S.marks = []; S.incoming = {}; S.incomingLive.clear(); S.sentPop = 0; S.lastClock = ''; S.lastLiveSnapshot = null; S.lastLiveReceivedAt = 0; S.pendingLiveSnapshot = null; S.ready = false;
   const ch = S.sb.channel('cotw-' + code, { config: { broadcast: { self: false }, presence: { key: me.id } } });
   S.ch = ch;
   ch.on('broadcast', { event: 'pop' }, ({ payload: p }) => {
@@ -97,7 +277,17 @@ async function join(code, host) {
   ch.on('broadcast', { event: 'clock' }, ({ payload }) => { if (!S.host) window.GNR.setClock(payload); });
   ch.on('broadcast', { event: 'mark' }, ({ payload }) => { if (!S.marks.find((m) => m.id === payload.id)) { S.marks.push(payload); window.GNR.draw(); } });
   ch.on('broadcast', { event: 'marks' }, ({ payload }) => { if (!S.host) { S.marks = payload.list || []; window.GNR.draw(); } });
-  ch.on('broadcast', { event: 'hello' }, () => { if (S.host) { sendPop(); sendClock(true); send('marks', { list: S.marks }); } });
+  ch.on('broadcast', { event: 'live-snapshot' }, ({ payload }) => { if (!S.host) receiveLiveChunk(payload); });
+  ch.on('broadcast', { event: 'hello' }, () => {
+    if (!S.host) return;
+    sendPop(); sendClock(true); send('marks', { list: S.marks });
+    if (S.lastLiveSnapshot) {
+      void sendLiveSnapshot(S.lastLiveSnapshot).catch((error) => {
+        console.error('No se pudo reenviar la lectura en vivo:', error);
+        msg('No se pudo reenviar la lectura en vivo al invitado.');
+      });
+    }
+  });
   ch.on('presence', { event: 'sync' }, () => {
     const st = ch.presenceState(); S.peers = {};
     for (const k in st) { const p = st[k][st[k].length - 1]; if (p && p.id) S.peers[p.id] = p; }
@@ -109,7 +299,15 @@ async function join(code, host) {
       S.ready = true; msg('');
       await track();
       if (!host) send('hello', {});
-      else { sendPop(); sendClock(true); }
+      else {
+        sendPop(); sendClock(true);
+        if (S.lastLiveSnapshot) {
+          void sendLiveSnapshot(S.lastLiveSnapshot).catch((error) => {
+            console.error('No se pudo compartir la lectura en vivo:', error);
+            msg('No se pudo compartir la lectura en vivo con la sesión.');
+          });
+        }
+      }
       history.replaceState(null, '', `?s=${code}`);
     } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { S.ready = false; msg('No se pudo conectar a la sesión. Reintentando…'); }
   });
@@ -118,13 +316,21 @@ async function join(code, host) {
 
 async function leave() {
   const ch = S.ch;
-  S.ch = null; S.ready = false; S.code = null; S.host = false; S.peers = {}; S.marks = []; S.incoming = {};
+  S.ch = null; S.ready = false; S.code = null; S.host = false; S.peers = {}; S.marks = []; S.incoming = {}; S.incomingLive.clear(); S.lastLiveSnapshot = null; S.lastLiveReceivedAt = 0; S.pendingLiveSnapshot = null;
   if (ch) await S.sb.removeChannel(ch);
   history.replaceState(null, '', location.pathname);
   render(); window.GNR.draw();
 }
 
 export function initSession() {
+  window.GNR.getSessionInfo = () => ({ code: S.code, host: S.host, ready: S.ready });
+  window.GNR.publishLiveSnapshot = async (value) => {
+    const snapshot = cleanLiveSnapshot(value);
+    if (!snapshot) throw new Error('La lectura local de animales tiene un formato inválido.');
+    if (!S.code || !S.host) return;
+    S.lastLiveSnapshot = snapshot;
+    await sendLiveSnapshot(snapshot);
+  };
   render();
   // dibujar a los demás jugadores y las marcas compartidas sobre el mapa
   window.GNR.extraSvg = ({ toImg, k }) => {

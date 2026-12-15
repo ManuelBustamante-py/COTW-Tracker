@@ -356,18 +356,22 @@ class Handler(BaseHTTPRequestHandler):
         static_files = {
             "/": Path(__file__).with_name("live_panel.html"),
             "/live_panel.js": Path(__file__).with_name("live_panel.js"),
-            "/live_movement.js": Path(__file__).with_name("live_movement.js"),
+            "/live_movement.js": Path(__file__).resolve().parent.parent / "src" / "live_movement.js",
+            "/src/live_movement.js": Path(__file__).resolve().parent.parent / "src" / "live_movement.js",
             "/src/trophy_scores.js": Path(__file__).resolve().parent.parent / "src" / "trophy_scores.js",
             "/data/zones.json": Path(__file__).resolve().parent.parent / "public" / "data" / "zones.json",
             "/assets/relief.jpg": Path(__file__).resolve().parent.parent / "public" / "relief.jpg",
+            "/relief.jpg": Path(__file__).resolve().parent.parent / "public" / "relief.jpg",
         }
         static_types = {
             "/": "text/html; charset=utf-8",
             "/live_panel.js": "text/javascript; charset=utf-8",
             "/live_movement.js": "text/javascript; charset=utf-8",
+            "/src/live_movement.js": "text/javascript; charset=utf-8",
             "/src/trophy_scores.js": "text/javascript; charset=utf-8",
             "/data/zones.json": "application/json; charset=utf-8",
             "/assets/relief.jpg": "image/jpeg",
+            "/relief.jpg": "image/jpeg",
         }
         if path in static_files:
             try:

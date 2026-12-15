@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#141810">
   <title>Animales en vivo · COTW Tracker</title>
+  <script>if(window.parent!==window)document.documentElement.classList.add('embedded')</script>
   <style>
     :root{color-scheme:dark;--bg:#141810;--panel:#20271d;--panel2:#293326;--ink:#f0f1e7;--mute:#a9b29f;--line:#3a4635;--accent:#d4a84e;--animal:#80e0c3;--player:#ff7059}
     *{box-sizing:border-box}
@@ -55,10 +56,14 @@
     .animal-weight{font-weight:700;color:var(--animal)}
     .animal-score{color:var(--mute)}
     .trophy-badge{flex:0 0 auto;padding:2px 6px;border-radius:999px;background:#d4a84e22;color:#e8c86d;font-size:10px;font-weight:800}
-    .stationary-dot{color:#e34444;font-size:14px}
+    .fallen-dot{color:#e34444;font-size:14px}
     .quick-help{margin-top:8px}
     .quick-help summary{cursor:pointer;color:var(--mute);font-size:12px}
     .quick-help p{font-size:12px;color:var(--mute);margin:8px 0 0}
+    html.embedded body{overflow:hidden}
+    html.embedded header{height:28px;padding:0 12px;background:transparent;border:0}
+    html.embedded .brand{display:none}
+    html.embedded main{height:calc(100dvh - 28px);min-height:0;padding:8px}
     #mapPanel{position:relative;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#171c16}
     canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
     canvas.dragging{cursor:grabbing}
@@ -71,7 +76,7 @@
     @media(max-width:850px){main{height:auto;min-height:calc(100dvh - 64px);grid-template-columns:1fr;grid-template-rows:minmax(55vh,1fr) auto}#mapPanel{grid-row:1;min-height:55vh}aside{grid-row:2;display:grid;grid-template-columns:1fr 1fr}.filters-card{grid-column:1/-1}.list-card.open{min-height:240px}}
     @media(max-width:560px){header{padding:0 12px}.brand{gap:8px}main{padding:8px;gap:8px}aside{grid-template-columns:1fr}.filters-card{grid-column:auto}.filters{grid-template-columns:1fr}.filter-search{grid-column:auto}.list-card.open{max-height:42vh}}
   </style>
-  <script type="module" src="/live_panel.js"></script>
+  <script type="module" src="./live_panel.js"></script>
 </head>
 <body>
   <header>
@@ -99,7 +104,7 @@
           <div id="selectedDistance" class="tip">Selecciona un animal para ver la distancia desde ti.</div>
           <button type="button" id="copy" disabled>Copiar coordenadas</button>
         </div>
-        <p class="tip"><span class="stationary-dot" aria-hidden="true">●</span> Rojo: se detuvo tras moverse (15 s, umbral 0,5 m); no confirma muerte.</p>
+        <p class="tip"><span class="fallen-dot" aria-hidden="true">●</span> Rojo: posible presa abatida; detecta una caída de 1 m y 15 s sin movimiento. No confirma muerte.</p>
         <details class="quick-help">
           <summary>Ayuda para marcar y leer el mapa</summary>
           <p>Inicia <code>tools\marcador.bat</code>, copia las coordenadas del animal y pulsa F8 con el mapa del juego abierto.</p>

@@ -1,5 +1,5 @@
 import { isDiamondPotential } from '../src/trophy_scores.js';
-import { trackAnimalMovement } from './live_movement.js';
+import { trackAnimalMovement } from '../src/live_movement.js';
 
 const SPECIES_NAMES = {
   ankole_watusi: 'Ankole-watusi',
@@ -20,6 +20,7 @@ const SPECIES_NAMES = {
   wild_hog: 'Jabalí salvaje',
 };
 
+const EMBEDDED = window.parent !== window;
 const MAP_WIDTH = 1058;
 const MAP_HEIGHT = 939;
 const FETCH_INTERVAL = 1500;
@@ -194,9 +195,9 @@ function draw(updateSidebar = true) {
     const [x, y] = toScreen(imageX, imageY);
     if (x < -30 || y < -30 || x > rect.width + 30 || y > rect.height + 30) continue;
     const cell = 18;
-    const stationary = Boolean(animal.stationary);
-    const key = `${Math.floor(x / cell)}:${Math.floor(y / cell)}:${stationary}`;
-    if (!grouped.has(key)) grouped.set(key, { x: 0, y: 0, stationary, items: [] });
+    const fallen = Boolean(animal.fallen);
+    const key = `${Math.floor(x / cell)}:${Math.floor(y / cell)}:${fallen}`;
+    if (!grouped.has(key)) grouped.set(key, { x: 0, y: 0, fallen, items: [] });
     const group = grouped.get(key);
     group.x += x;
     group.y += y;
@@ -207,15 +208,15 @@ function draw(updateSidebar = true) {
     ...group,
     x: group.x / group.items.length,
     y: group.y / group.items.length,
-  })).sort((a, b) => Number(a.stationary) - Number(b.stationary));
+  })).sort((a, b) => Number(a.fallen) - Number(b.fallen));
   for (const group of state.groups) {
     const selected = group.items.some(a => a.id === state.selectedId);
     const radius = group.items.length > 1 ? Math.min(15, 7 + Math.log2(group.items.length)) : 4;
     ctx.beginPath();
     ctx.arc(group.x, group.y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = group.stationary ? '#e34444' : selected ? '#f3bd55' : group.items.length > 1 ? '#2e9b79' : '#80e0c3';
+    ctx.fillStyle = group.fallen ? '#e34444' : selected ? '#f3bd55' : group.items.length > 1 ? '#2e9b79' : '#80e0c3';
     ctx.fill();
-    ctx.lineWidth = selected || group.stationary ? 2 : 1;
+    ctx.lineWidth = selected || group.fallen ? 2 : 1;
     ctx.strokeStyle = '#101510';
     ctx.stroke();
     if (group.items.length > 1) {
@@ -385,6 +386,39 @@ async function poll() {
   }
 }
 
+function receiveParentSnapshot(event) {
+  if (!EMBEDDED || event.source !== window.parent || event.origin !== window.location.origin) return;
+  if (event.data?.type !== 'cotw-live-snapshot') return;
+
+  const payload = event.data.payload;
+  if (!payload || !Array.isArray(payload.animals)) return;
+  state.animals = payload.animals.filter(animal => (
+    animal
+    && Number.isInteger(animal.id)
+    && typeof animal.species === 'string'
+    && Number.isFinite(animal.x)
+    && Number.isFinite(animal.y)
+    && Number.isFinite(animal.z)
+  ));
+  if (payload.fallStateAuthoritative !== true) trackAnimalMovement(state.animals, state);
+  state.player = payload.player
+    && Number.isFinite(payload.player.x)
+    && Number.isFinite(payload.player.y)
+    && Number.isFinite(payload.player.z)
+    ? payload.player
+    : null;
+  state.playerError = typeof payload.player_error === 'string'
+    ? payload.player_error
+    : 'Esperando la posición del anfitrión.';
+  if (state.selectedId !== null && !state.animals.some(animal => animal.id === state.selectedId)) {
+    state.selectedId = null;
+  }
+  refreshSpeciesOptions();
+  if (payload.ok === false) status(payload.error || 'El lector del anfitrión no está disponible.', 'error');
+  else status(`EN VIVO · ${state.animals.length.toLocaleString('es-CL')} animales`, 'online');
+  draw();
+}
+
 $('#species').addEventListener('change', () => {
   setListOpen(hasActiveFilters());
   draw();
@@ -464,10 +498,16 @@ Promise.all([
   new Promise((resolve, reject) => {
     image.onload = resolve;
     image.onerror = () => reject(new Error('No pude cargar el relieve del mapa'));
-    image.src = '/assets/relief.jpg';
+    image.src = '/relief.jpg';
   }),
 ]).then(([zones]) => {
   state.cal = zones.cal;
   resizeCanvas();
-  poll();
+  if (EMBEDDED) {
+    window.addEventListener('message', receiveParentSnapshot);
+    status('Esperando datos del anfitrión…');
+    window.parent.postMessage({ type: 'cotw-live-ready' }, window.location.origin);
+  } else {
+    poll();
+  }
 }).catch(error => status(error.message, 'error'));

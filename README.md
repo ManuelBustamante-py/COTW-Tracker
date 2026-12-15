@@ -19,9 +19,9 @@ Mapa companion para **theHunter: Call of the Wild** (reserva Goodnight Ranch, Te
 - **Reloj automático:** cada vez que el juego guarda tu posición también guarda la hora; la app ajusta el reloj a ella y sigue avanzando ×4 (se puede desactivar).
 - **Manadas en camino y dónde cruzarlas:** entre una zona y la siguiente la manada no se teletransporta: sale con el tiempo justo para llegar a la hora prevista caminando en línea recta (ritmo ajustable: lento, normal o rápido). El mapa la dibuja en su posición estimada con una flecha hacia su destino, y la ficha da esa posición y el punto de su próximo trayecto más cercano a ti, con la hora a la que pasa por ahí.
 - **Marcador en el mapa del juego** (Windows, opcional): `tools/marcador.bat` deja un programa pequeño escuchando F8. Copias un punto en la app, abres el mapa del juego y pulsas F8: el programa lee las coordenadas de la esquina inferior derecha del mapa (OCR de Windows) para calibrarse, mueve el mapa si hace falta y pone el marcador en ese punto. Ver «Marcador» más abajo.
-- **Animales en vivo** (Windows, opcional): `tools/live_animals.bat` abre un panel local en `http://127.0.0.1:8765/` con un mapa interactivo, filtros y coordenadas precisas. En el build verificado también muestra tu posición actual y la distancia al animal seleccionado. Puedes copiar las coordenadas de un animal para marcarlo con el programa F8. Solo lectura y solo para partida individual.
+- **Animales en vivo** (Windows, opcional): `tools/live_animals.bat` abre un panel local en `http://127.0.0.1:8765/` con un mapa interactivo, filtros y coordenadas precisas. En la app publicada puedes alternar a la vista 2 desde el anfitrión de una sesión Supabase: solo el anfitrión ejecuta el lector y los demás reciben sus posiciones en vivo, sin instalarlo ni exponer el puerto local.
 - **Cuándo llega la manada a donde estás:** si eliges una manada y estás en una de sus próximas zonas, la ficha dice cuánto falta en tiempo real para que llegue y a cuántos metros está ahora.
-- **Sesiones compartidas** (Supabase): el anfitrión comparte un link, y todos ven sus manadas, la misma hora, la posición de cada jugador y las marcas que hagan.
+- **Sesiones compartidas** (Supabase): el anfitrión comparte un link, y todos ven sus manadas, la misma hora, la posición de cada jugador, sus marcas y el mapa de animales en vivo que publica el lector del anfitrión.
 - **App instalable (PWA):** desde Chrome o Edge, con «Instalar app» en la barra de direcciones.
 
 ## Cómo se usa
@@ -50,12 +50,12 @@ El programa solo actúa al pulsar la tecla: lee la pantalla y mueve el ratón. N
 
 ## Animales en vivo
 
-Solo para partida individual:
-
-1. Ejecuta `tools/live_animals.bat` mientras el juego está abierto.
-2. Mantén abierta la consola y abre `http://127.0.0.1:8765/`. La ruta `/api/live` queda como endpoint JSON.
-3. Filtra por especie o trofeo (animales con puntuación o potencial diamante), o busca por especie, ID, coordenada, peso o puntuación. Cada resultado muestra el peso en kg, la puntuación y la marca de diamante cuando alcanza el umbral de esa especie. El listado queda plegado hasta filtrar y muestra como máximo 100 resultados; el mapa mantiene todos los animales que coinciden. Selecciona un punto y copia sus coordenadas exactas. Tu posición aparece como un marcador coral independiente de los filtros, se puede centrar con ⌖ y muestra la distancia horizontal al animal seleccionado. Un animal solo se marca en rojo si el panel lo observó moverse al menos 0,5 m y luego permanece 15 segundos sin volver a desplazarse esa distancia; es un indicio de que se detuvo, no una confirmación de muerte. El mapa permite zoom y desplazamiento; los grupos numerados solo representan puntos cercanos, no manadas oficiales.
+1. Ejecuta `tools/live_animals.bat` mientras el juego está abierto. Para compartir desde Vercel, permite el origen del sitio, por ejemplo `tools\live_animals.bat --origin https://cotw-tracker.vercel.app`.
+2. Mantén abierta la consola y abre `http://127.0.0.1:8765/` para el panel local; la ruta `/api/live` queda como endpoint JSON. En una sesión compartida, el anfitrión pulsa «Vista 2 · En vivo» y sus invitados ven esa misma lectura desde el link de sesión.
+3. Filtra por especie o trofeo (animales con puntuación o potencial diamante), o busca por especie, ID, coordenada, peso o puntuación. Cada resultado muestra el peso en kg, la puntuación y la marca de diamante cuando alcanza el umbral de esa especie. El listado queda plegado hasta filtrar y muestra como máximo 100 resultados; el mapa mantiene todos los animales que coinciden. Selecciona un punto y copia sus coordenadas exactas. Tu posición aparece como un marcador coral independiente de los filtros, se puede centrar con ⌖ y muestra la distancia horizontal al animal seleccionado. Un punto rojo requiere observar una caída vertical de al menos 1 m en 4 segundos, seguida por 15 segundos sin movimiento; es solo un indicio de posible presa abatida, no una confirmación de muerte. Las presas reclamadas desaparecen del mapa en la siguiente lectura cuando el lector deja de devolverlas (cada 1,5 s). El mapa permite zoom y desplazamiento; los grupos numerados solo representan puntos cercanos, no manadas oficiales.
 4. En otra consola ejecuta `tools/marcador.bat`; con el mapa del juego abierto, pulsa **F8** para colocar el marcador con las coordenadas copiadas.
+
+La app consulta el lector únicamente desde el navegador del anfitrión y transmite un snapshot comprimido por Supabase Realtime. Los invitados no consultan su propio `127.0.0.1` ni necesitan los archivos del anfitrión. La vista del lector se actualiza cada 1,5 s; si se desconecta, el anfitrión comparte un estado vacío para retirar los marcadores antiguos.
 
 La primera ejecución localiza la tabla de animales; después guarda una posición para arrancar más rápido. La posición del jugador solo se lee cuando el SHA-256 del ejecutable coincide con un build verificado; tras un parche no compatible, el panel indicará que no está disponible, sin recurrir a la posición guardada. El lector solo consulta memoria, no modifica procesos, partidas ni archivos del juego. Algunas regiones pueden tardar más al abrir la partida o tras cargar otra reserva. Para permitir que una app publicada consulte el endpoint local, agrega su origen explícitamente, por ejemplo `tools\live_animals.bat --origin https://tu-app.example`.
 
@@ -72,6 +72,7 @@ Estructura:
 
 ```
 index.html            interfaz y estilos
+vite.config.js        entradas de build para las vistas principal y en vivo
 src/app.js            punto de entrada
 src/main.js           mapa, manadas, reloj, trofeos y coordenadas
 src/trophy_scores.js  umbrales de diamante compartidos por el mapa y el panel local
@@ -85,7 +86,7 @@ public/map.jpg        captura del mapa del juego
 tools/                scripts en Python para regenerar los datos
 tools/live_panel.html panel interactivo local para posiciones en vivo
 tools/live_panel.js   mapa, filtros y copia de coordenadas del panel en vivo
-tools/live_movement.js seguimiento de movimiento para el marcador de animales detenidos
+src/live_movement.js seguimiento de caídas para marcar posibles presas abatidas
 ```
 
 ## Sesiones compartidas (Supabase)
