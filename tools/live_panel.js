@@ -23,6 +23,8 @@ const MAP_WIDTH = 1058;
 const MAP_HEIGHT = 939;
 const FETCH_INTERVAL = 1500;
 const LIST_LIMIT = 100;
+const MOVEMENT_THRESHOLD_METERS = 0.5;
+const STATIONARY_AFTER_MS = 15_000;
 const canvas = document.querySelector('#map');
 const ctx = canvas.getContext('2d');
 const image = new Image();
@@ -37,6 +39,8 @@ const state = {
   offsetY: 0,
   dpr: 1,
   groups: [],
+  movementById: new Map(),
+  lastMovementSampleAt: null,
   drag: null,
   pointerMoved: false,
 };
@@ -94,6 +98,46 @@ function filteredAnimals() {
     const text = `${readableName(animal.species)} ${animal.species} ${animal.id} ${animal.x} ${animal.z}`.toLocaleLowerCase();
     return text.includes(search);
   });
+}
+
+function trackAnimalMovement(animals, now = performance.now()) {
+  if (
+    state.lastMovementSampleAt !== null
+    && now - state.lastMovementSampleAt > FETCH_INTERVAL * 3
+  ) {
+    state.movementById.clear();
+  }
+  state.lastMovementSampleAt = now;
+
+  const seenIds = new Set();
+  for (const animal of animals) {
+    seenIds.add(animal.id);
+    if (!Number.isFinite(animal.x) || !Number.isFinite(animal.z)) {
+      state.movementById.delete(animal.id);
+      animal.stationary = false;
+      continue;
+    }
+
+    let movement = state.movementById.get(animal.id);
+    if (!movement || movement.species !== animal.species) {
+      movement = {
+        species: animal.species,
+        x: animal.x,
+        z: animal.z,
+        lastMovedAt: now,
+      };
+      state.movementById.set(animal.id, movement);
+    } else if (Math.hypot(animal.x - movement.x, animal.z - movement.z) >= MOVEMENT_THRESHOLD_METERS) {
+      movement.x = animal.x;
+      movement.z = animal.z;
+      movement.lastMovedAt = now;
+    }
+    animal.stationary = now - movement.lastMovedAt >= STATIONARY_AFTER_MS;
+  }
+
+  for (const id of state.movementById.keys()) {
+    if (!seenIds.has(id)) state.movementById.delete(id);
+  }
 }
 
 function refreshSpeciesOptions() {
@@ -158,8 +202,9 @@ function draw(updateSidebar = true) {
     const [x, y] = toScreen(imageX, imageY);
     if (x < -30 || y < -30 || x > rect.width + 30 || y > rect.height + 30) continue;
     const cell = 18;
-    const key = `${Math.floor(x / cell)}:${Math.floor(y / cell)}`;
-    if (!grouped.has(key)) grouped.set(key, { x: 0, y: 0, items: [] });
+    const stationary = Boolean(animal.stationary);
+    const key = `${Math.floor(x / cell)}:${Math.floor(y / cell)}:${stationary}`;
+    if (!grouped.has(key)) grouped.set(key, { x: 0, y: 0, stationary, items: [] });
     const group = grouped.get(key);
     group.x += x;
     group.y += y;
@@ -170,15 +215,15 @@ function draw(updateSidebar = true) {
     ...group,
     x: group.x / group.items.length,
     y: group.y / group.items.length,
-  }));
+  })).sort((a, b) => Number(a.stationary) - Number(b.stationary));
   for (const group of state.groups) {
     const selected = group.items.some(a => a.id === state.selectedId);
     const radius = group.items.length > 1 ? Math.min(15, 7 + Math.log2(group.items.length)) : 4;
     ctx.beginPath();
     ctx.arc(group.x, group.y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = selected ? '#f3bd55' : group.items.length > 1 ? '#2e9b79' : '#80e0c3';
+    ctx.fillStyle = group.stationary ? '#e34444' : selected ? '#f3bd55' : group.items.length > 1 ? '#2e9b79' : '#80e0c3';
     ctx.fill();
-    ctx.lineWidth = selected ? 2 : 1;
+    ctx.lineWidth = selected || group.stationary ? 2 : 1;
     ctx.strokeStyle = '#101510';
     ctx.stroke();
     if (group.items.length > 1) {
@@ -326,6 +371,7 @@ async function poll() {
     state.animals = Array.isArray(data.animals)
       ? data.animals.map((animal, index) => ({ ...animal, id: Number.isInteger(animal.id) ? animal.id : index }))
       : [];
+    trackAnimalMovement(state.animals);
     state.player = data.player
       && Number.isFinite(data.player.x)
       && Number.isFinite(data.player.y)
