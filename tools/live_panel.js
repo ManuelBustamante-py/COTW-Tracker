@@ -29,6 +29,8 @@ const image = new Image();
 const state = {
   cal: null,
   animals: [],
+  player: null,
+  playerError: '',
   selectedId: null,
   scale: 1,
   offsetX: 0,
@@ -187,10 +189,41 @@ function draw(updateSidebar = true) {
       ctx.fillText(String(group.items.length), group.x, group.y);
     }
   }
+  if (state.player && state.cal) {
+    const [imageX, imageY] = toImage(state.player.x, state.player.z);
+    const [x, y] = toScreen(imageX, imageY);
+    if (x >= -30 && y >= -30 && x <= rect.width + 30 && y <= rect.height + 30) {
+      ctx.beginPath();
+      ctx.arc(x, y, 9, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff7059';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = '700 12px Segoe UI, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Tú', x + 13, y - 11);
+    }
+  }
   if (updateSidebar) {
     renderList(animals);
+    renderPlayer();
     renderSelection();
   }
+}
+
+function renderPlayer() {
+  $('#playerCoords').textContent = state.player ? coordinates(state.player) : 'No disponible';
+  $('#playerMeta').textContent = state.player
+    ? `Lectura en vivo · ${new Date(state.player.updated * 1000).toLocaleTimeString('es-CL')}`
+    : state.playerError || 'El lector no está entregando la posición del jugador.';
+  $('#focusPlayer').disabled = !state.player;
 }
 
 function renderSelection() {
@@ -202,18 +235,25 @@ function renderSelection() {
   $('#selectedMeta').textContent = animal
     ? `${animal.weight.toFixed(1)} kg · puntuación ${animal.score.toFixed(1)} · id de memoria (no es el número oficial de manada)`
     : '';
+  $('#selectedDistance').textContent = animal && state.player
+    ? `Distancia horizontal desde ti: ${Math.hypot(animal.x - state.player.x, animal.z - state.player.z).toFixed(1)} m`
+    : animal
+      ? 'Distancia desde tu posición no disponible.'
+      : 'Selecciona un animal para ver la distancia desde ti.';
   $('#copy').disabled = !animal;
+}
+
+function centerOn(x, z) {
+  const [imageX, imageY] = toImage(x, z);
+  const rect = canvas.getBoundingClientRect();
+  state.scale = Math.min(4, Math.max(state.scale, 1));
+  state.offsetX = rect.width / 2 - imageX * state.scale;
+  state.offsetY = rect.height / 2 - imageY * state.scale;
 }
 
 function selectAnimal(animal, recenter = false) {
   state.selectedId = animal.id;
-  if (recenter) {
-    const [imageX, imageY] = toImage(animal.x, animal.z);
-    const rect = canvas.getBoundingClientRect();
-    state.scale = Math.min(4, Math.max(state.scale, 1));
-    state.offsetX = rect.width / 2 - imageX * state.scale;
-    state.offsetY = rect.height / 2 - imageY * state.scale;
-  }
+  if (recenter) centerOn(animal.x, animal.z);
   draw();
 }
 
@@ -286,6 +326,15 @@ async function poll() {
     state.animals = Array.isArray(data.animals)
       ? data.animals.map((animal, index) => ({ ...animal, id: Number.isInteger(animal.id) ? animal.id : index }))
       : [];
+    state.player = data.player
+      && Number.isFinite(data.player.x)
+      && Number.isFinite(data.player.y)
+      && Number.isFinite(data.player.z)
+      ? data.player
+      : null;
+    state.playerError = typeof data.player_error === 'string'
+      ? data.player_error
+      : 'El servidor no entregó una posición válida del jugador.';
     if (state.selectedId !== null && !state.animals.some(a => a.id === state.selectedId)) state.selectedId = null;
     refreshSpeciesOptions();
     status(`EN VIVO · ${state.animals.length.toLocaleString('es-CL')} animales · ${new Date(data.updated * 1000).toLocaleTimeString('es-CL')}`, 'online');
@@ -318,6 +367,11 @@ $('#fit').addEventListener('click', () => fitMap());
 $('#focus').addEventListener('click', () => {
   const animal = state.animals.find(a => a.id === state.selectedId);
   if (animal) selectAnimal(animal, true);
+});
+$('#focusPlayer').addEventListener('click', () => {
+  if (!state.player) return;
+  centerOn(state.player.x, state.player.z);
+  draw();
 });
 canvas.addEventListener('wheel', event => {
   event.preventDefault();

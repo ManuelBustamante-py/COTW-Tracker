@@ -5,6 +5,7 @@ Solo lectura: no modifica el proceso ni el juego.
 import argparse
 import ctypes
 import ctypes.wintypes as W
+import hashlib
 import json
 import struct
 import subprocess
@@ -23,8 +24,12 @@ PAGE_READWRITE = 0x04
 PAGE_EXECUTE_READWRITE = 0x40
 MEM_PRIVATE = 0x20000
 STRIDE = 0x310
+PLAYER_POSITION_RVAS = {
+    "9E8FDDAF4BFDF3A11B3F139142B67539F3BA76F4747DE2CD1F89755FDBAD882F": 0x2683640,
+}
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+psapi = ctypes.WinDLL("psapi", use_last_error=True)
 
 
 class MBI(ctypes.Structure):
@@ -43,6 +48,18 @@ class MBI(ctypes.Structure):
 k32.OpenProcess.restype = W.HANDLE
 k32.VirtualQueryEx.argtypes = [W.HANDLE, ctypes.c_uint64, ctypes.POINTER(MBI), ctypes.c_size_t]
 k32.ReadProcessMemory.argtypes = [W.HANDLE, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+k32.CloseHandle.argtypes = [W.HANDLE]
+psapi.EnumProcessModules.argtypes = [
+    W.HANDLE,
+    ctypes.POINTER(ctypes.c_void_p),
+    W.DWORD,
+    ctypes.POINTER(W.DWORD),
+]
+psapi.EnumProcessModules.restype = W.BOOL
+psapi.GetModuleBaseNameW.argtypes = [W.HANDLE, ctypes.c_void_p, W.LPWSTR, W.DWORD]
+psapi.GetModuleBaseNameW.restype = W.DWORD
+psapi.GetModuleFileNameExW.argtypes = [W.HANDLE, ctypes.c_void_p, W.LPWSTR, W.DWORD]
+psapi.GetModuleFileNameExW.restype = W.DWORD
 
 
 def find_pid(name="theHunterCotW_F.exe"):
@@ -66,6 +83,41 @@ def open_process(pid):
     if not handle:
         raise OSError(ctypes.get_last_error())
     return handle
+
+
+def main_module(handle, name="theHunterCotW_F.exe"):
+    modules = (ctypes.c_void_p * 1024)()
+    needed = W.DWORD()
+    if not psapi.EnumProcessModules(handle, modules, ctypes.sizeof(modules), ctypes.byref(needed)):
+        raise OSError(ctypes.get_last_error())
+    module_count = needed.value // ctypes.sizeof(ctypes.c_void_p)
+    if module_count > len(modules):
+        modules = (ctypes.c_void_p * module_count)()
+        if not psapi.EnumProcessModules(handle, modules, ctypes.sizeof(modules), ctypes.byref(needed)):
+            raise OSError(ctypes.get_last_error())
+        module_count = needed.value // ctypes.sizeof(ctypes.c_void_p)
+
+    for module in modules[:module_count]:
+        if not module:
+            continue
+        module_name = ctypes.create_unicode_buffer(260)
+        if not psapi.GetModuleBaseNameW(handle, module, module_name, len(module_name)):
+            continue
+        if module_name.value.casefold() != name.casefold():
+            continue
+        module_path = ctypes.create_unicode_buffer(1024)
+        if not psapi.GetModuleFileNameExW(handle, module, module_path, len(module_path)):
+            raise OSError(ctypes.get_last_error())
+        return int(module), Path(module_path.value)
+    raise RuntimeError(f"No encontré el módulo {name} en el proceso.")
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest().upper()
 
 
 def read_memory(handle, address, size):
@@ -92,8 +144,9 @@ def regions(handle):
 
 
 class LiveReader:
-    def __init__(self, handle, zones):
+    def __init__(self, handle, zones, pid=None):
         self.handle = handle
+        self.pid = pid if pid is not None else find_pid()
         self.hashes = {int(k): v for k, v in zones["hash"].items()}
         self.table = None
         self.count = 0
@@ -101,6 +154,21 @@ class LiveReader:
         self.last_snapshot = 0.0
         self.cached_payload = None
         self.snapshot_lock = threading.Lock()
+        self.player_address = None
+        self.player_error = None
+        try:
+            module_base, executable = main_module(self.handle)
+            executable_hash = sha256_file(executable)
+            player_rva = PLAYER_POSITION_RVAS.get(executable_hash)
+            if player_rva is None:
+                self.player_error = (
+                    f"Build no verificado (SHA-256 {executable_hash[:12]}); "
+                    "posición del jugador no disponible."
+                )
+            else:
+                self.player_address = module_base + player_rva
+        except (OSError, RuntimeError) as exc:
+            self.player_error = f"No pude verificar el ejecutable del juego: {exc}"
 
     def record(self, address):
         species = self.validate(address)
@@ -140,6 +208,25 @@ class LiveReader:
         if species is None:
             return None
         return species
+
+    def player_position(self):
+        if self.player_address is None:
+            return None
+        position = read_memory(self.handle, self.player_address, 12)
+        if not position or len(position) != 12:
+            self.player_error = "No pude leer la posición del jugador en memoria."
+            return None
+        x, y, z = struct.unpack("<3f", position)
+        if not (-12700 < x < -2300 and -50 < y < 1200 and 4500 < z < 13700):
+            self.player_error = "La dirección verificada no contiene coordenadas válidas de Goodnight Ranch."
+            return None
+        self.player_error = None
+        return {
+            "x": round(x, 2),
+            "y": round(y, 2),
+            "z": round(z, 2),
+            "updated": int(time.time()),
+        }
 
     def find_table(self):
         cache = {}
@@ -245,11 +332,13 @@ class LiveReader:
             self.updated = int(time.time())
             self.cached_payload = {
                 "ok": True,
-                "process": find_pid(),
+                "process": self.pid,
                 "table": hex(self.table),
                 "count": len(animals),
                 "updated": self.updated,
                 "animals": animals,
+                "player": self.player_position(),
+                "player_error": self.player_error,
             }
             self.last_snapshot = now
             return self.cached_payload
@@ -346,7 +435,7 @@ def main():
 
     pid = find_pid()
     handle = open_process(pid)
-    reader = LiveReader(handle, zones)
+    reader = LiveReader(handle, zones, pid)
     print("Buscando la tabla de animales...", flush=True)
     try:
         table, count = reader.find_table()

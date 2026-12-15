@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#141810">
   <title>Animales en vivo · COTW Tracker</title>
   <style>
-    :root{color-scheme:dark;--bg:#141810;--panel:#20271d;--panel2:#293326;--ink:#f0f1e7;--mute:#a9b29f;--line:#3a4635;--accent:#d4a84e;--animal:#80e0c3}
+    :root{color-scheme:dark;--bg:#141810;--panel:#20271d;--panel2:#293326;--ink:#f0f1e7;--mute:#a9b29f;--line:#3a4635;--accent:#d4a84e;--animal:#80e0c3;--player:#ff7059}
     *{box-sizing:border-box}
     body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
     header{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid var(--line);background:#191f17}
@@ -25,9 +25,14 @@
     .filters{display:grid;gap:10px}
     .stats{display:flex;align-items:baseline;gap:8px;padding-top:10px;border-top:1px solid var(--line);color:var(--mute)}
     .stats strong{font-size:22px;color:var(--ink)}
+    #playerLocation{margin-top:12px;padding:10px 12px;border-radius:9px;background:#171d16;border:1px solid #ff705944}
+    #playerTitle{font-weight:800;font-size:13px}
+    #playerCoords{font:700 13px/1.7 Consolas,monospace;color:var(--player);margin:4px 0}
+    #playerMeta{overflow-wrap:anywhere}
     #selected{margin-top:12px;padding:12px;border-radius:9px;background:#171d16}
     #selectedName{font-weight:800;font-size:15px}
     #selectedCoords{font:700 14px/1.7 Consolas,monospace;color:var(--animal);margin:7px 0}
+    #selectedDistance{margin-top:4px}
     #copy{width:100%;background:#66502a;border-color:#967538;color:#fff}
     .tip{font-size:12px;color:var(--mute);margin:10px 0 0}
     .tip b{color:var(--ink)}
@@ -71,10 +76,16 @@
           <div><label for="search">Buscar por especie, ID o coordenada</label><input id="search" type="search" placeholder="Ej. venado, -5200 o 145"></div>
         </div>
         <div class="stats"><strong id="count">—</strong><span>coincidencias del filtro</span></div>
+        <div id="playerLocation" aria-live="polite">
+          <div id="playerTitle">Tu ubicación en vivo</div>
+          <div id="playerCoords">No disponible</div>
+          <div id="playerMeta" class="tip">Esperando al lector local…</div>
+        </div>
         <div id="selected">
           <div id="selectedName">Selecciona un punto del mapa o de la lista</div>
           <div id="selectedCoords">X —, Z —</div>
           <div id="selectedMeta" class="tip"></div>
+          <div id="selectedDistance" class="tip">Selecciona un animal para ver la distancia desde ti.</div>
           <button type="button" id="copy" disabled>Copiar coordenadas</button>
         </div>
         <p class="tip"><b>Para marcar en el juego:</b> inicia <code>tools\marcador.bat</code> en otra ventana, copia un punto aquí, abre el mapa del juego y pulsa F8.</p>
@@ -93,6 +104,7 @@
         <button id="zoomOut" type="button" aria-label="Alejar">−</button>
         <button id="fit" type="button" aria-label="Ver mapa completo">⤢</button>
         <button id="focus" type="button" aria-label="Centrar animal seleccionado">◎</button>
+        <button id="focusPlayer" type="button" aria-label="Centrar tu posición" disabled>⌖</button>
       </div>
       <div id="cursorCoords">X —, Z —</div>
       <div id="toast" role="status"></div>
