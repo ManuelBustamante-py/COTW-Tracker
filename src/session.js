@@ -18,10 +18,29 @@ try { Object.assign(me, JSON.parse(localStorage.getItem(K) || '{}')); } catch (e
 const saveMe = () => { try { localStorage.setItem(K, JSON.stringify(me)); } catch (e) {} };
 
 const S = { sb: null, ch: null, ready: false, code: null, host: false, peers: {}, marks: [], incoming: {}, incomingLive: new Map(), sentPop: 0, myPos: null, lastClock: '', lastLiveSnapshot: null, lastLiveReceivedAt: 0, sendingLive: false, pendingLiveSnapshot: null };
+let lastBroadcastErrorAt = 0;
 
 const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = (s) => { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
-const send = (event, payload) => S.ch && S.ready && S.ch.send({ type: 'broadcast', event, payload });
+const send = (event, payload) => {
+  const channel = S.ch;
+  if (!channel || !S.ready) return null;
+  const isConnected = S.sb?.realtime.isConnected() && channel.state === 'joined';
+  const delivery = isConnected
+    ? channel.send({ type: 'broadcast', event, payload })
+    : channel.httpSend(event, payload).then((result) => {
+      if (!result.success) throw new Error(`HTTP ${result.status}: ${result.error}`);
+      return 'ok';
+    });
+  return Promise.resolve(delivery).catch((error) => {
+    if (Date.now() - lastBroadcastErrorAt > 5000) {
+      lastBroadcastErrorAt = Date.now();
+      console.error(`No se pudo enviar "${event}" en la sesión:`, error);
+    }
+    if (S.ch === channel) msg('No se pudo enviar una actualización de la sesión.');
+    return 'error';
+  });
+};
 const msg = (t) => { const m = $('sMsg'); if (m) m.textContent = t; };
 
 function cleanLiveSnapshot(value) {
@@ -92,7 +111,7 @@ async function broadcastLiveSnapshot(snapshot) {
   const sentAt = Date.now();
   for (let index = 0; index < total; index++) {
     if (channel !== S.ch || !S.ready) return;
-    await send('live-snapshot', {
+    const result = await send('live-snapshot', {
       id,
       index,
       total,
@@ -100,6 +119,7 @@ async function broadcastLiveSnapshot(snapshot) {
       sentAt,
       data: encoded.data.slice(index * LIVE_CHUNK, (index + 1) * LIVE_CHUNK),
     });
+    if (result !== 'ok') return;
     if (index + 1 < total) await new Promise((resolve) => setTimeout(resolve, 70));
   }
 }
@@ -327,7 +347,7 @@ async function join(code, host) {
       await track();
       if (!host) send('hello', {});
       else {
-        sendPop(); sendClock(true);
+        sendPop(); sendClock(true); send('marks', { list: S.marks });
         if (S.lastLiveSnapshot) {
           void sendLiveSnapshot(S.lastLiveSnapshot).catch((error) => {
             console.error('No se pudo compartir la lectura en vivo:', error);
@@ -336,7 +356,12 @@ async function join(code, host) {
         }
       }
       history.replaceState(null, '', `?s=${code}`);
-    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { S.ready = false; msg('No se pudo conectar a la sesión. Reintentando…'); }
+    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+      S.ready = false;
+      msg('Se perdió la conexión de la sesión. Reconectando…');
+    } else if (status === 'CLOSED') {
+      msg('Conexión Realtime interrumpida; usando envío alternativo.');
+    }
   });
   render();
 }
