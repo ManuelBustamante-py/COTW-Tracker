@@ -51,8 +51,13 @@ let pollInFlight = false;
 let pollRequested = false;
 let pollForceRefresh = false;
 let refreshButtonTimeout = null;
-let autoCopyTimer = null;
-let autoCopyInFlight = false;
+let followRequestId = 0;
+let followStatusRequestId = 0;
+let autoFollowActive = false;
+let followStateInitialized = false;
+let latestFollowRequest = null;
+let followStatusTimer = null;
+let directFollowQueue = Promise.resolve();
 
 const $ = selector => document.querySelector(selector);
 const readableName = key => SPECIES_NAMES[key] || key.replaceAll('_', ' ');
@@ -398,7 +403,9 @@ function renderHerdEstimate() {
 
 function renderSelection() {
   const animal = state.animals.find(a => a.id === state.selectedId);
-  if (!animal && $('#autoCopy').checked) stopAutoCopy('El animal seleccionado ya no está disponible; seguimiento detenido.');
+  if (!animal && ($('#autoCopy').checked || autoFollowActive)) {
+    stopAutoCopy('El animal seleccionado ya no está disponible; seguimiento detenido.');
+  }
   $('#selectedName').textContent = animal
     ? `#${animal.id} · ${readableName(animal.species)}`
     : 'Selecciona un animal';
@@ -428,7 +435,9 @@ function selectAnimal(animal, recenter = false) {
   state.selectedId = animal.id;
   if (recenter) centerOn(animal.x, animal.z);
   draw();
-  if ($('#autoCopy').checked) void copyTrackedCoordinates();
+  if ($('#autoCopy').checked || autoFollowActive) {
+    requestAutoFollow(true, 'Actualizando el animal seguido en el lector local…');
+  }
 }
 
 function zoomAt(factor, x, y) {
@@ -447,44 +456,196 @@ async function copyCoordinates() {
 }
 
 function stopAutoCopy(message) {
-  if (autoCopyTimer !== null) clearInterval(autoCopyTimer);
-  autoCopyTimer = null;
+  if (latestFollowRequest?.enabled === false) return;
+  const shouldNotify = autoFollowActive || $('#autoCopy').checked || latestFollowRequest?.enabled === true;
+  const wasActive = autoFollowActive || latestFollowRequest?.enabled === true;
   $('#autoCopy').checked = false;
-  $('#autoCopyStatus').textContent = message;
+  if (shouldNotify) {
+    requestAutoFollow(false, message, true, wasActive);
+    autoFollowActive = false;
+  }
+  else $('#autoCopyStatus').textContent = message;
 }
 
-async function copyTrackedCoordinates() {
-  if (!$('#autoCopy').checked || autoCopyInFlight) return false;
-  const animal = state.animals.find(a => a.id === state.selectedId);
-  if (!animal) {
-    stopAutoCopy('El animal seleccionado ya no está disponible; seguimiento detenido.');
-    return false;
-  }
-  autoCopyInFlight = true;
-  try {
-    const text = coordinates(animal);
-    await navigator.clipboard.writeText(text);
-    $('#autoCopyStatus').textContent = 'Seguimiento activo · portapapeles actualizado.';
-    return true;
-  } catch (error) {
-    const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
-    stopAutoCopy(`Seguimiento detenido: el navegador bloqueó el portapapeles${detail}.`);
-    return false;
-  } finally {
-    autoCopyInFlight = false;
-  }
-}
-
-async function startAutoCopy() {
-  if (!state.animals.some(animal => animal.id === state.selectedId)) {
-    stopAutoCopy('Selecciona un animal para activar el seguimiento.');
+function requestAutoFollow(enabled, statusMessage = '', autoStop = false, wasActiveOverride = null) {
+  const animal = state.animals.find(entry => entry.id === state.selectedId);
+  if (enabled && !animal) {
+    $('#autoCopy').checked = false;
+    $('#autoCopyStatus').textContent = 'Selecciona un animal para activar el seguimiento.';
     return;
   }
-  if (autoCopyTimer !== null) clearInterval(autoCopyTimer);
-  autoCopyTimer = null;
-  $('#autoCopyStatus').textContent = 'Iniciando seguimiento del animal seleccionado…';
-  if (!await copyTrackedCoordinates() || !$('#autoCopy').checked) return;
-  autoCopyTimer = setInterval(() => void copyTrackedCoordinates(), 3000);
+  const request = {
+    requestId: ++followRequestId,
+    enabled,
+    id: enabled ? animal.id : null,
+    identity: enabled
+      ? { species: animal.species, weight: animal.weight, score: animal.score }
+      : null,
+    wasActive: wasActiveOverride === null
+      ? autoFollowActive || latestFollowRequest?.enabled === true
+      : wasActiveOverride,
+    autoStop,
+    message: statusMessage,
+  };
+  latestFollowRequest = request;
+  $('#autoCopyStatus').textContent = statusMessage || (enabled
+    ? 'Conectando con el lector local…'
+    : 'Deteniendo seguimiento…');
+
+  if (EMBEDDED) {
+    window.parent.postMessage({ type: 'cotw-live-follow-request', payload: request }, window.location.origin);
+    setTimeout(() => {
+      if (latestFollowRequest?.requestId === request.requestId) {
+        receiveFollowStatus({
+          requestId: request.requestId,
+          enabled,
+          ok: false,
+          error: 'El lector local no respondió a tiempo.',
+        });
+      }
+    }, 12000);
+    return;
+  }
+
+  directFollowQueue = directFollowQueue.then(async () => {
+    let responsePayload = { requestId: request.requestId, enabled, ok: false };
+    try {
+      const response = await fetch('/api/follow', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled, id: request.id, identity: request.identity }),
+      });
+      const payload = await response.json();
+      responsePayload = { ...responsePayload, tracking: payload.tracking };
+      if (!response.ok || payload.ok !== true) throw new Error(payload.error || `HTTP ${response.status}`);
+      responsePayload.ok = true;
+    } catch (error) {
+      responsePayload.error = error.message || 'No se pudo contactar al lector local.';
+    }
+    receiveFollowStatus(responsePayload);
+  });
+}
+
+function receiveFollowStatus(payload) {
+  if (!payload || payload.requestId !== latestFollowRequest?.requestId) return;
+  const request = latestFollowRequest;
+  latestFollowRequest = null;
+  if (payload.ok && payload.tracking === request.enabled) {
+    autoFollowActive = payload.tracking;
+    $('#autoCopy').checked = autoFollowActive;
+    $('#autoCopyStatus').textContent = autoFollowActive
+      ? 'Seguimiento activo · el lector local actualiza el portapapeles cada 3 s.'
+      : request.message || 'Seguimiento detenido.';
+    if (autoFollowActive) startFollowStatusPolling();
+    else stopFollowStatusPolling();
+    return;
+  }
+
+  if (payload.tracking === false) {
+    autoFollowActive = false;
+    $('#autoCopy').checked = false;
+    const action = request.enabled ? 'iniciar el seguimiento' : 'confirmar la detención del seguimiento';
+    const fallback = request.enabled ? 'el animal no está disponible localmente' : 'el lector no confirmó la detención';
+    $('#autoCopyStatus').textContent = `No se pudo ${action}: ${payload.error || fallback}.`;
+    stopFollowStatusPolling();
+    return;
+  }
+
+  if (request.autoStop) {
+    autoFollowActive = false;
+    $('#autoCopy').checked = false;
+    $('#autoCopyStatus').textContent = `No se pudo detener el seguimiento: ${payload.error || 'respuesta inválida'}. El lector podría seguir copiando las últimas coordenadas.`;
+    stopFollowStatusPolling();
+    return;
+  }
+
+  if (request.wasActive) {
+    autoFollowActive = true;
+    $('#autoCopy').checked = true;
+    $('#autoCopyStatus').textContent = `No se pudo ${request.enabled ? 'cambiar el animal seguido' : 'detener el seguimiento'}: ${payload.error || 'respuesta inválida'}. El seguimiento anterior podría continuar.`;
+    startFollowStatusPolling();
+  } else {
+    autoFollowActive = false;
+    $('#autoCopy').checked = false;
+    $('#autoCopyStatus').textContent = `No se pudo iniciar el seguimiento: ${payload.error || 'respuesta inválida'}.`;
+    stopFollowStatusPolling();
+  }
+}
+
+function stopFollowStatusPolling() {
+  if (followStatusTimer !== null) clearInterval(followStatusTimer);
+  followStatusTimer = null;
+}
+
+function requestFollowState() {
+  const requestId = ++followStatusRequestId;
+  if (EMBEDDED) {
+    window.parent.postMessage(
+      { type: 'cotw-live-follow-status-request', payload: { requestId } },
+      window.location.origin,
+    );
+    return;
+  }
+  fetch('/api/follow', { cache: 'no-store' })
+    .then(async response => {
+      const payload = await response.json();
+      if (!response.ok || payload.ok !== true) throw new Error(payload.error || `HTTP ${response.status}`);
+      receiveFollowState({ ...payload, requestId, ok: true });
+    })
+    .catch(error => receiveFollowState({ requestId, ok: false, error: error.message }));
+}
+
+function initializeFollowState() {
+  if (followStateInitialized) return;
+  followStateInitialized = true;
+  requestFollowState();
+}
+
+function startFollowStatusPolling() {
+  stopFollowStatusPolling();
+  requestFollowState();
+  followStatusTimer = setInterval(requestFollowState, 3000);
+}
+
+function receiveFollowState(payload) {
+  if (!payload || payload.requestId !== followStatusRequestId || latestFollowRequest) return;
+  if (!payload.ok) {
+    if (autoFollowActive) {
+      $('#autoCopyStatus').textContent = `No se pudo verificar el portapapeles local: ${payload.error || 'lector no disponible'}.`;
+    }
+    return;
+  }
+  if (!payload.tracking) {
+    if (!autoFollowActive) {
+      if (payload.error) $('#autoCopyStatus').textContent = `Seguimiento detenido: ${payload.error}`;
+      return;
+    }
+    autoFollowActive = false;
+    $('#autoCopy').checked = false;
+    $('#autoCopyStatus').textContent = payload.error
+      ? `Seguimiento detenido: ${payload.error}`
+      : 'Seguimiento detenido.';
+    stopFollowStatusPolling();
+    return;
+  }
+  if (!autoFollowActive) {
+    const animal = state.animals.find(entry => entry.id === payload.id);
+    if (!animal) {
+      autoFollowActive = true;
+      $('#autoCopy').checked = true;
+      stopAutoCopy('El animal seguido ya no coincide con la lectura actual; deteniendo seguimiento.');
+      return;
+    }
+    state.selectedId = animal.id;
+    autoFollowActive = true;
+    $('#autoCopy').checked = true;
+    draw();
+    startFollowStatusPolling();
+  }
+  $('#autoCopyStatus').textContent = payload.error
+    ? `Seguimiento activo, pero no se pudo actualizar el portapapeles: ${payload.error}`
+    : 'Seguimiento activo · el lector local actualiza el portapapeles cada 3 s.';
 }
 
 async function copyEstimatedCoordinates() {
@@ -577,6 +738,7 @@ async function poll() {
     refreshSpeciesOptions();
     status(`EN VIVO · ${state.animals.length.toLocaleString('es-CL')} animales · ${new Date(data.updated * 1000).toLocaleTimeString('es-CL')}`, 'online');
     draw();
+    initializeFollowState();
   } catch (error) {
     status(`Sin conexión · ${error.message || 'inicia live_animals.bat'}`, 'error');
     if ($('#autoCopy').checked) stopAutoCopy('Sin conexión con el lector; seguimiento detenido para evitar copiar coordenadas antiguas.');
@@ -591,6 +753,14 @@ async function poll() {
 
 function receiveParentSnapshot(event) {
   if (!EMBEDDED || event.source !== window.parent || event.origin !== window.location.origin) return;
+  if (event.data?.type === 'cotw-live-follow-status') {
+    receiveFollowStatus(event.data.payload);
+    return;
+  }
+  if (event.data?.type === 'cotw-live-follow-state') {
+    receiveFollowState(event.data.payload);
+    return;
+  }
   if (event.data?.type === 'cotw-herd-estimate') {
     const value = event.data.payload;
     if (value === null) {
@@ -654,6 +824,7 @@ function receiveParentSnapshot(event) {
   if (payload.ok === false) status(payload.error || 'El lector del anfitrión no está disponible.', 'error');
   else status(`EN VIVO · ${state.animals.length.toLocaleString('es-CL')} animales`, 'online');
   draw();
+  if (payload.ok !== false) initializeFollowState();
   resetRefreshButton();
 }
 
@@ -675,8 +846,7 @@ $('#toggleList').addEventListener('click', () => {
 });
 $('#copy').addEventListener('click', copyCoordinates);
 $('#autoCopy').addEventListener('change', () => {
-  if ($('#autoCopy').checked) void startAutoCopy();
-  else stopAutoCopy('Seguimiento detenido.');
+  requestAutoFollow($('#autoCopy').checked);
 });
 $('#focusEstimate').addEventListener('click', () => {
   const resolved = herdEstimateResolution();

@@ -8,6 +8,7 @@ import ctypes.wintypes as W
 import errno
 import hashlib
 import json
+import math
 import struct
 import subprocess
 import threading
@@ -32,9 +33,30 @@ NO_CARCASS_STATE_BITS = 0x7F7FFFFF
 PLAYER_POSITION_RVAS = {
     "9E8FDDAF4BFDF3A11B3F139142B67539F3BA76F4747DE2CD1F89755FDBAD882F": 0x2683640,
 }
+CLIPBOARD_FORMAT_UNICODETEXT = 13
+GLOBAL_MOVEABLE = 0x0002
+FOLLOW_IDLE_TIMEOUT = 600
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 psapi = ctypes.WinDLL("psapi", use_last_error=True)
+clipboard_user32 = ctypes.WinDLL("user32", use_last_error=True)
+
+k32.GlobalAlloc.argtypes = [W.UINT, ctypes.c_size_t]
+k32.GlobalAlloc.restype = ctypes.c_void_p
+k32.GlobalLock.argtypes = [ctypes.c_void_p]
+k32.GlobalLock.restype = ctypes.c_void_p
+k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+k32.GlobalUnlock.restype = W.BOOL
+k32.GlobalFree.argtypes = [ctypes.c_void_p]
+k32.GlobalFree.restype = ctypes.c_void_p
+clipboard_user32.OpenClipboard.argtypes = [W.HWND]
+clipboard_user32.OpenClipboard.restype = W.BOOL
+clipboard_user32.EmptyClipboard.argtypes = []
+clipboard_user32.EmptyClipboard.restype = W.BOOL
+clipboard_user32.SetClipboardData.argtypes = [W.UINT, ctypes.c_void_p]
+clipboard_user32.SetClipboardData.restype = ctypes.c_void_p
+clipboard_user32.CloseClipboard.argtypes = []
+clipboard_user32.CloseClipboard.restype = W.BOOL
 
 
 class MBI(ctypes.Structure):
@@ -48,6 +70,50 @@ class MBI(ctypes.Structure):
         ("Protect", W.DWORD),
         ("Type", W.DWORD),
     ]
+
+
+def write_clipboard_text(text):
+    buffer = ctypes.create_unicode_buffer(text)
+    size = ctypes.sizeof(buffer)
+    memory = k32.GlobalAlloc(GLOBAL_MOVEABLE, size)
+    if not memory:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    pointer = k32.GlobalLock(memory)
+    if not pointer:
+        error = ctypes.get_last_error()
+        k32.GlobalFree(memory)
+        raise ctypes.WinError(error)
+    ctypes.memmove(pointer, ctypes.addressof(buffer), size)
+    k32.GlobalUnlock(memory)
+
+    for attempt in range(5):
+        if clipboard_user32.OpenClipboard(None):
+            break
+        if attempt < 4:
+            time.sleep(0.05)
+    else:
+        error = ctypes.get_last_error()
+        k32.GlobalFree(memory)
+        raise ctypes.WinError(error)
+
+    try:
+        if not clipboard_user32.EmptyClipboard():
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not clipboard_user32.SetClipboardData(CLIPBOARD_FORMAT_UNICODETEXT, memory):
+            raise ctypes.WinError(ctypes.get_last_error())
+        memory = None
+    finally:
+        clipboard_user32.CloseClipboard()
+        if memory:
+            k32.GlobalFree(memory)
+
+
+def finite_number(value):
+    try:
+        return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 k32.OpenProcess.restype = W.HANDLE
@@ -434,12 +500,167 @@ class LiveReader:
             return self.cached_payload
 
 
+class ClipboardFollower:
+    def __init__(self, reader):
+        self.reader = reader
+        self.lock = threading.Lock()
+        self.stop_event = threading.Event()
+        self.animal_id = None
+        self.identity = None
+        self.last_error = None
+        self.last_updated = None
+        self.last_request = None
+        self.thread = threading.Thread(target=self._run, name="clipboard-follower", daemon=True)
+        self.thread.start()
+
+    def status(self, touch=False):
+        with self.lock:
+            if touch and self.animal_id is not None:
+                self.last_request = time.monotonic()
+            return {
+                "ok": True,
+                "tracking": self.animal_id is not None,
+                "id": self.animal_id,
+                "updated": self.last_updated,
+                "error": self.last_error,
+            }
+
+    def stop(self):
+        with self.lock:
+            self.animal_id = None
+            self.identity = None
+            self.last_error = None
+            self.last_updated = None
+            self.last_request = None
+        return self.status()
+
+    def follow(self, animal_id, expected_identity):
+        snapshot = self.reader.snapshot(force_refresh=True)
+        animal = next(
+            (entry for entry in snapshot.get("animals", []) if entry.get("id") == animal_id),
+            None,
+        )
+        identity = (
+            animal.get("species"),
+            animal.get("weight"),
+            animal.get("score"),
+        ) if animal else None
+        if animal is None or identity != expected_identity:
+            message = "El animal seleccionado no coincide con los datos de la lectura local."
+            with self.lock:
+                self.animal_id = None
+                self.identity = None
+                self.last_error = message
+                self.last_updated = None
+                self.last_request = None
+            raise ValueError(message)
+        text = f"X {animal['x']:.2f}, Z {animal['z']:.2f}"
+        with self.lock:
+            try:
+                write_clipboard_text(text)
+            except OSError as exc:
+                self.animal_id = None
+                self.identity = None
+                self.last_error = str(exc)
+                self.last_updated = None
+                self.last_request = None
+                raise
+            self.animal_id = animal_id
+            self.identity = identity
+            self.last_error = None
+            self.last_updated = int(time.time())
+            self.last_request = time.monotonic()
+        return self.status()
+
+    def _run(self):
+        while not self.stop_event.wait(3):
+            with self.lock:
+                animal_id = self.animal_id
+                identity = self.identity
+                expired = (
+                    animal_id is not None
+                    and self.last_request is not None
+                    and time.monotonic() - self.last_request > FOLLOW_IDLE_TIMEOUT
+                )
+                if expired:
+                    self.animal_id = None
+                    self.identity = None
+                    self.last_error = "Seguimiento detenido por inactividad de la interfaz."
+                    self.last_updated = None
+                    self.last_request = None
+                    animal_id = None
+            if animal_id is None:
+                if expired:
+                    print("Seguimiento del portapapeles detenido por inactividad de la interfaz.", flush=True)
+                continue
+            try:
+                snapshot = self.reader.snapshot()
+                animal = next(
+                    (
+                        entry
+                        for entry in snapshot.get("animals", [])
+                        if entry.get("id") == animal_id
+                        and (entry.get("species"), entry.get("weight"), entry.get("score")) == identity
+                    ),
+                    None,
+                )
+                if animal is None:
+                    stopped = False
+                    with self.lock:
+                        if self.animal_id == animal_id and self.identity == identity:
+                            self.animal_id = None
+                            self.identity = None
+                            self.last_error = "El animal seleccionado ya no está en la lectura local."
+                            self.last_updated = None
+                            self.last_request = None
+                            stopped = True
+                    if stopped:
+                        print("Seguimiento del portapapeles detenido: el animal ya no está disponible.", flush=True)
+                    continue
+                text = f"X {animal['x']:.2f}, Z {animal['z']:.2f}"
+                with self.lock:
+                    if self.animal_id != animal_id or self.identity != identity:
+                        continue
+                    write_clipboard_text(text)
+                    self.last_error = None
+                    self.last_updated = int(time.time())
+            except Exception as exc:
+                with self.lock:
+                    if self.animal_id == animal_id and self.identity == identity:
+                        self.last_error = str(exc)
+                print(f"No se pudo actualizar el portapapeles del animal {animal_id}: {exc}", flush=True)
+
+    def close(self):
+        self.stop_event.set()
+        self.thread.join(timeout=1)
+
+
 class Handler(BaseHTTPRequestHandler):
     reader = None
+    follower = None
     allowed_origins = set()
 
     def log_message(self, fmt, *args):
         pass
+
+    def _origin_allowed(self):
+        origin = self.headers.get("Origin")
+        if origin and origin not in self.allowed_origins:
+            self.send_error(403, "Origin not allowed; pass --origin to allow this app")
+            return False
+        return True
+
+    def _send_json(self, payload, status=200, origin=None):
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
@@ -477,30 +698,75 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if path != "/api/live":
+        if path not in ("/api/live", "/api/follow"):
             self.send_error(404)
             return
         origin = self.headers.get("Origin")
-        if origin and origin not in self.allowed_origins:
-            self.send_error(403, "Origin not allowed; pass --origin to allow this app")
+        if not self._origin_allowed():
+            return
+        if path == "/api/follow":
+            self._send_json(self.follower.status(touch=True), origin=origin)
             return
         try:
             payload = self.reader.snapshot(force_refresh=query.get("refresh") == ["1"])
         except Exception as exc:
             payload = {"ok": False, "error": str(exc)}
-        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        if origin:
-            self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Vary", "Origin")
-        self.end_headers()
-        self.wfile.write(data)
+        self._send_json(payload, origin=origin)
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        if path != "/api/follow":
+            self.send_error(404)
+            return
+        origin = self.headers.get("Origin")
+        if not self._origin_allowed():
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > 1024:
+                raise ValueError("La solicitud de seguimiento no es válida.")
+            payload = json.loads(self.rfile.read(length))
+            if not isinstance(payload, dict) or not isinstance(payload.get("enabled"), bool):
+                raise ValueError("Indica si el seguimiento debe activarse o detenerse.")
+            if not payload["enabled"]:
+                result = self.follower.stop()
+            else:
+                animal_id = payload.get("id")
+                if isinstance(animal_id, bool) or not isinstance(animal_id, int):
+                    raise ValueError("El ID del animal seleccionado no es válido.")
+                identity = payload.get("identity")
+                if (
+                    not isinstance(identity, dict)
+                    or not isinstance(identity.get("species"), str)
+                    or not finite_number(identity.get("weight"))
+                    or not finite_number(identity.get("score"))
+                ):
+                    raise ValueError("Los datos del animal seleccionado no son válidos.")
+                expected_identity = (
+                    identity["species"],
+                    identity["weight"],
+                    identity["score"],
+                )
+                result = self.follower.follow(animal_id, expected_identity)
+        except ValueError as exc:
+            result = self.follower.status()
+            result.update(ok=False, error=str(exc))
+            self._send_json(result, status=400, origin=origin)
+            return
+        except OSError as exc:
+            result = self.follower.status()
+            result.update(ok=False, error=f"No pude completar el seguimiento local: {exc}")
+            self._send_json(result, status=503, origin=origin)
+            return
+        except RuntimeError as exc:
+            result = self.follower.status()
+            result.update(ok=False, error=f"No pude leer la posición local del animal: {exc}")
+            self._send_json(result, status=503, origin=origin)
+            return
+        self._send_json(result, origin=origin)
 
     def do_OPTIONS(self):
-        if self.path.split("?", 1)[0] != "/api/live":
+        if self.path.split("?", 1)[0] not in ("/api/live", "/api/follow"):
             self.send_error(404)
             return
         origin = self.headers.get("Origin")
@@ -509,7 +775,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", origin)
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "content-type")
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Vary", "Origin")
@@ -561,6 +827,8 @@ def main():
             ) from None
         raise
 
+    follower = ClipboardFollower(reader)
+    Handler.follower = follower
     print("Buscando la tabla de animales...", flush=True)
     try:
         table, count = reader.find_table()
@@ -576,6 +844,7 @@ def main():
     except KeyboardInterrupt:
         print("\nCerrado.")
     finally:
+        follower.close()
         server.server_close()
 
 

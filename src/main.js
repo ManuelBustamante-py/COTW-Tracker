@@ -38,11 +38,70 @@ const saveUi=()=>{try{localStorage.setItem(K,JSON.stringify(ui))}catch(e){}};
 const saveMarks=()=>{try{localStorage.setItem(KM,JSON.stringify(marks))}catch(e){}};
 
 const liveFrame=$('liveViewFrame');
+const LIVE_API_BASE='http://127.0.0.1:8765';
 let requestLiveRefresh=null;
 let lastPostedHerdEstimate='';
+let liveFollowQueue=Promise.resolve();
+function forwardLiveFollow(request){
+  liveFollowQueue=liveFollowQueue.then(async()=>{
+    let responsePayload={requestId:request.requestId,enabled:request.enabled,ok:false};
+    try{
+      const response=await fetch(`${LIVE_API_BASE}/api/follow`,{
+        method:'POST',
+        cache:'no-store',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          enabled:request.enabled,
+          id:request.enabled?request.id:null,
+          identity:request.enabled?request.identity:null
+        })
+      });
+      const payload=await response.json();
+      responsePayload={...responsePayload,tracking:payload.tracking};
+      if(!response.ok||payload.ok!==true)throw new Error(payload.error||`HTTP ${response.status}`);
+      responsePayload.ok=true;
+    }catch(error){
+      responsePayload.error=error instanceof TypeError
+        ? `No se pudo contactar al lector local. Comprueba que esté abierto y permite el acceso a 127.0.0.1 para ${location.origin}; en Chrome/Brave 145+ activa “Apps en el dispositivo”.`
+        : error.message||'No se pudo cambiar el seguimiento local.';
+    }
+    if(liveFrame?.contentWindow){
+      liveFrame.contentWindow.postMessage({type:'cotw-live-follow-status',payload:responsePayload},location.origin);
+    }
+  });
+}
+async function forwardLiveFollowStatus(requestId){
+  let payload={requestId,ok:false};
+  try{
+    const response=await fetch(`${LIVE_API_BASE}/api/follow`,{cache:'no-store'});
+    const result=await response.json();
+    if(!response.ok||result.ok!==true)throw new Error(result.error||`HTTP ${response.status}`);
+    payload={...result,requestId,ok:true};
+  }catch(error){
+    payload.error=error instanceof TypeError
+      ? `No se pudo contactar al lector local. Comprueba que esté abierto y permite el acceso a 127.0.0.1 para ${location.origin}; en Chrome/Brave 145+ activa “Apps en el dispositivo”.`
+      : error.message||'No se pudo consultar el seguimiento local.';
+  }
+  if(liveFrame?.contentWindow){
+    liveFrame.contentWindow.postMessage({type:'cotw-live-follow-state',payload},location.origin);
+  }
+}
 window.addEventListener('message',event=>{
   if(event.origin!==location.origin||event.source!==liveFrame?.contentWindow)return;
   if(event.data?.type==='cotw-live-refresh-request')requestLiveRefresh?.();
+  if(event.data?.type==='cotw-live-follow-request'){
+    const request=event.data.payload;
+    if(
+      request
+      && Number.isInteger(request.requestId)
+      && typeof request.enabled==='boolean'
+      && (!request.enabled||Number.isInteger(request.id))
+    )forwardLiveFollow(request);
+  }
+  if(event.data?.type==='cotw-live-follow-status-request'){
+    const requestId=event.data.payload?.requestId;
+    if(Number.isInteger(requestId))forwardLiveFollowStatus(requestId);
+  }
 });
 function postLiveSnapshot(){
   if(!liveFrame||!liveFrame.contentWindow)return;
@@ -534,7 +593,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&addMode)$('addMode'
         const session=window.GNR.getSessionInfo&&window.GNR.getSessionInfo();
         if(session&&session.code&&!session.host){
           try{
-            const url=`http://127.0.0.1:8765/api/live${forceRefresh?'?refresh=1':''}`;
+            const url=`${LIVE_API_BASE}/api/live${forceRefresh?'?refresh=1':''}`;
             const r=await fetch(url,{cache:'no-store'});
             if(!r.ok)throw new Error(`HTTP ${r.status}`);
             const d=await r.json();
@@ -547,7 +606,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&addMode)$('addMode'
           return;
         }
         try{
-          const url=`http://127.0.0.1:8765/api/live${forceRefresh?'?refresh=1':''}`;
+          const url=`${LIVE_API_BASE}/api/live${forceRefresh?'?refresh=1':''}`;
           const r=await fetch(url,{cache:'no-store'});
           if(!r.ok)throw new Error(`HTTP ${r.status}`);
           const d=await r.json();
