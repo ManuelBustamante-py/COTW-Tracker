@@ -32,6 +32,13 @@
     #playerTitle{font-weight:800;font-size:13px}
     #playerCoords{font:700 12px/1.5 Consolas,monospace;color:var(--player);margin:0;text-align:right;white-space:nowrap}
     #playerMeta{grid-column:1/-1;overflow-wrap:anywhere;font-size:11px}
+    .herd-estimate{margin-top:10px;padding:8px 10px;border:1px dashed #c58aff;border-radius:9px;background:#231b2b}
+    .herd-estimate[hidden]{display:none}
+    .herd-estimate-title{font-size:12px;font-weight:800;color:#d9b8ff}
+    #herdEstimateCoords{margin-top:3px;color:#d9b8ff;font:700 12px/1.5 Consolas,monospace}
+    #herdEstimateMeta{font-size:11px;color:var(--mute)}
+    .estimate-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+    .estimate-actions button{min-height:30px;padding:4px 6px;font-size:11px}
     #selected{margin-top:8px;padding:10px;border-radius:9px;background:#171d16}
     #selectedName{font-weight:800;font-size:15px}
     #selectedCoords{font:700 14px/1.5 Consolas,monospace;color:var(--animal);margin:4px 0}
@@ -101,6 +108,15 @@
           <div id="playerCoords">No disponible</div>
           <div id="playerMeta" class="tip">Esperando al lector local…</div>
         </div>
+        <div id="herdEstimate" class="herd-estimate" hidden aria-live="polite">
+          <div id="herdEstimateTitle" class="herd-estimate-title"></div>
+          <div id="herdEstimateCoords"></div>
+          <div id="herdEstimateMeta"></div>
+          <div class="estimate-actions">
+            <button id="focusEstimate" type="button">Centrar estimación</button>
+            <button id="copyEstimate" type="button">Copiar estimación</button>
+          </div>
+        </div>
         <div id="selected">
           <div id="selectedName">Selecciona un punto del mapa o de la lista</div>
           <div id="selectedCoords">X —, Z —</div>
@@ -113,6 +129,7 @@
           <summary>Ayuda para marcar y leer el mapa</summary>
           <p>Inicia <code>tools\marcador.bat</code>, copia las coordenadas del animal y pulsa F8 con el mapa del juego abierto.</p>
           <p>Los círculos numerados agrupan puntos cercanos para facilitar la vista; no son identificadores oficiales de manada.</p>
+          <p>El rombo violeta es la posición estimada de la manada seleccionada en Vista 1; no es una coordenada leída en vivo del animal.</p>
         </details>
       </section>
       <section class="card list-card" id="listCard">

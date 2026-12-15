@@ -39,14 +39,15 @@ const saveMarks=()=>{try{localStorage.setItem(KM,JSON.stringify(marks))}catch(e)
 
 const liveFrame=$('liveViewFrame');
 let requestLiveRefresh=null;
+let lastPostedHerdEstimate='';
 window.addEventListener('message',event=>{
   if(event.origin!==location.origin||event.source!==liveFrame?.contentWindow)return;
   if(event.data?.type==='cotw-live-refresh-request')requestLiveRefresh?.();
 });
 function postLiveSnapshot(){
-  if(lastLiveSnapshot&&liveFrame&&liveFrame.contentWindow){
-    liveFrame.contentWindow.postMessage({type:'cotw-live-snapshot',payload:lastLiveSnapshot},location.origin);
-  }
+  if(!liveFrame||!liveFrame.contentWindow)return;
+  if(lastLiveSnapshot)liveFrame.contentWindow.postMessage({type:'cotw-live-snapshot',payload:lastLiveSnapshot},location.origin);
+  postHerdEstimate(true);
 }
 function setLiveSnapshot(snapshot){
   if(!snapshot||!Array.isArray(snapshot.animals))return;
@@ -240,6 +241,34 @@ function herdPos(sp,o,h){const sl=Z.sp[sp].slots,seq=o.g.NeedZonePathGuids,zi=zo
   const arr=wrap(sl[ni][1]-adv),until=wrap(arr-h);Object.assign(p,{dist,T,arr,dep:wrap(arr-T)});
   if(until<=T){const f=T?1-until/T:1;Object.assign(p,{mov:true,f,x:A.x+(B.x-A.x)*f,z:A.z+(B.z-A.z)*f})}
   return p}
+function selectedHerdEstimate(){
+  if(!Z||!save||sel===null)return null;
+  const herd=herdsOf(ui.sp)[sel];
+  if(!herd)return null;
+  const position=herdPos(ui.sp,herd,ui.h);
+  if(!position)return null;
+  const slot=Z.sp[ui.sp].slots[position.si];
+  return{
+    species:ui.sp,
+    herdNumber:herd.i+1,
+    animalCount:herd.n,
+    bestWeight:Number.isFinite(herd.best?.Weight)?Math.round(herd.best.Weight):null,
+    bestScore:Number.isFinite(herd.best?.Score)?herd.best.Score:null,
+    x:Number(position.x.toFixed(2)),
+    z:Number(position.z.toFixed(2)),
+    moving:position.mov===true,
+    hour:Number(wrap(ui.h).toFixed(2)),
+    activity:slot?TN[slot[0]]:'',
+  };
+}
+function postHerdEstimate(force=false){
+  if(!liveFrame||!liveFrame.contentWindow)return;
+  const estimate=selectedHerdEstimate();
+  const serialized=JSON.stringify(estimate);
+  if(!force&&serialized===lastPostedHerdEstimate)return;
+  lastPostedHerdEstimate=serialized;
+  liveFrame.contentWindow.postMessage({type:'cotw-herd-estimate',payload:estimate},location.origin);
+}
 // trayecto que termina en el turno j (de la zona del turno anterior a la del turno j): salida, llegada y duración
 function leg(sp,o,j){const sl=Z.sp[sp].slots,n=sl.length,seq=o.g.NeedZonePathGuids,zi=zoneIndex(sp),i=(j-1+n)%n,A=zi.get(seq[i]),B=zi.get(seq[j]);
   if(!A||!B||A===B)return null;const dist=Math.hypot(B.x-A.x,B.z-A.z),slotLen=wrap(sl[i][2]-sl[i][1])||24,T=Math.min(dist/((+ui.vel||1)*900),slotLen*.9),arr=wrap(sl[j][1]-(+ui.adv||0));
@@ -378,7 +407,7 @@ function draw(){
   if(ui.lMe&&player){const[x,y]=toImg(player.x,player.z);const q=11/Math.sqrt(k);s+=`<polygon points="${x},${y-q} ${x+q*.85},${y+q*.7} ${x-q*.85},${y+q*.7}" fill="var(--acc)" stroke="#fff" stroke-width="${r(2)}"/><text x="${x+q}" y="${y-q*.4}" style="font-size:${r(12)}px">Tú</text>`}
   if(window.GNR&&window.GNR.extraSvg){try{s+=window.GNR.extraSvg({toImg,k,r})}catch(e){}}
   s+=placeLabels(labels,obs,q);
-  ov.innerHTML=s;updNav();
+  ov.innerHTML=s;updNav();postHerdEstimate();
 }
 
 // ---- navegación ----
