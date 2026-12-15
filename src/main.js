@@ -517,7 +517,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&addMode)$('addMode'
         }
       }catch(e){
         const detail=e instanceof TypeError
-          ? `No se pudo conectar al lector; comprueba que esté abierto y autorice ${location.origin}.`
+          ? `No se pudo conectar al lector. Comprueba que esté abierto y permite el acceso a 127.0.0.1 para ${location.origin}; en Chrome/Brave 145+ activa “Apps en el dispositivo” (no basta “Red local”).`
           : `${e.message||'Lector no disponible'}; ejecuta tools\\live_animals.bat`;
         const snapshot={ok:false,count:0,updated:Math.floor(Date.now()/1000),animals:[],player:null,player_error:'',error:detail};
         setLocalLiveSnapshot(snapshot);
