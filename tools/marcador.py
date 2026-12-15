@@ -18,7 +18,7 @@ Opciones:
 
 Solo lee la pantalla y mueve el ratón mientras trabaja tras pulsar la tecla; no lee ni modifica el juego.
 """
-import argparse, asyncio, ctypes, re, sys, time, winsound
+import argparse, asyncio, ctypes, re, sys, time
 from ctypes import wintypes
 from PIL import Image, ImageGrab
 from winrt.windows.media.ocr import OcrEngine
@@ -163,7 +163,6 @@ def place(target, button, only_move):
     if only_move:
         print(f'  Cursor sobre el punto (error {err:.0f} m).' if err is not None else '  Cursor sobre el punto.'); return
     click(button)
-    winsound.Beep(1200, 90)
     print(f'  Marcador puesto (error {err:.0f} m).' if err is not None else '  Marcador puesto.')
 
 
@@ -187,10 +186,9 @@ def main():
         while True:
             now = bool(user32.GetAsyncKeyState(vk) & 0x8000)
             if now and not down:
-                winsound.Beep(1200, 60)
                 print(f'{a.tecla.upper()} detectada.')
                 t = parse_target(clipboard_text())
-                if not t: print('  El portapapeles no tiene coordenadas (copia un punto en la app).'); winsound.Beep(400, 200)
+                if not t: print('  El portapapeles no tiene coordenadas (copia un punto en la app).')
                 else:
                     try: place(t, a.boton, a.solo_mover)
                     except Exception as e: print('  Error:', e)

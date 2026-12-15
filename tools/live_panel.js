@@ -51,6 +51,8 @@ let pollInFlight = false;
 let pollRequested = false;
 let pollForceRefresh = false;
 let refreshButtonTimeout = null;
+let autoCopyTimer = null;
+let autoCopyInFlight = false;
 
 const $ = selector => document.querySelector(selector);
 const readableName = key => SPECIES_NAMES[key] || key.replaceAll('_', ' ');
@@ -396,6 +398,7 @@ function renderHerdEstimate() {
 
 function renderSelection() {
   const animal = state.animals.find(a => a.id === state.selectedId);
+  if (!animal && $('#autoCopy').checked) stopAutoCopy('El animal seleccionado ya no está disponible; seguimiento detenido.');
   $('#selectedName').textContent = animal
     ? `#${animal.id} · ${readableName(animal.species)}`
     : 'Selecciona un animal';
@@ -410,6 +413,7 @@ function renderSelection() {
       ? 'Distancia desde tu posición no disponible.'
       : 'La distancia desde ti aparecerá aquí.';
   $('#copy').disabled = !animal;
+  $('#autoCopy').disabled = !animal;
 }
 
 function centerOn(x, z) {
@@ -424,6 +428,7 @@ function selectAnimal(animal, recenter = false) {
   state.selectedId = animal.id;
   if (recenter) centerOn(animal.x, animal.z);
   draw();
+  if ($('#autoCopy').checked) void copyTrackedCoordinates();
 }
 
 function zoomAt(factor, x, y) {
@@ -439,6 +444,47 @@ async function copyCoordinates() {
   const animal = state.animals.find(a => a.id === state.selectedId);
   if (!animal) return;
   await copyText(coordinates(animal), 'copiado · abre el mapa del juego y pulsa F8');
+}
+
+function stopAutoCopy(message) {
+  if (autoCopyTimer !== null) clearInterval(autoCopyTimer);
+  autoCopyTimer = null;
+  $('#autoCopy').checked = false;
+  $('#autoCopyStatus').textContent = message;
+}
+
+async function copyTrackedCoordinates() {
+  if (!$('#autoCopy').checked || autoCopyInFlight) return false;
+  const animal = state.animals.find(a => a.id === state.selectedId);
+  if (!animal) {
+    stopAutoCopy('El animal seleccionado ya no está disponible; seguimiento detenido.');
+    return false;
+  }
+  autoCopyInFlight = true;
+  try {
+    const text = coordinates(animal);
+    await navigator.clipboard.writeText(text);
+    $('#autoCopyStatus').textContent = 'Seguimiento activo · portapapeles actualizado.';
+    return true;
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
+    stopAutoCopy(`Seguimiento detenido: el navegador bloqueó el portapapeles${detail}.`);
+    return false;
+  } finally {
+    autoCopyInFlight = false;
+  }
+}
+
+async function startAutoCopy() {
+  if (!state.animals.some(animal => animal.id === state.selectedId)) {
+    stopAutoCopy('Selecciona un animal para activar el seguimiento.');
+    return;
+  }
+  if (autoCopyTimer !== null) clearInterval(autoCopyTimer);
+  autoCopyTimer = null;
+  $('#autoCopyStatus').textContent = 'Iniciando seguimiento del animal seleccionado…';
+  if (!await copyTrackedCoordinates() || !$('#autoCopy').checked) return;
+  autoCopyTimer = setInterval(() => void copyTrackedCoordinates(), 3000);
 }
 
 async function copyEstimatedCoordinates() {
@@ -533,6 +579,7 @@ async function poll() {
     draw();
   } catch (error) {
     status(`Sin conexión · ${error.message || 'inicia live_animals.bat'}`, 'error');
+    if ($('#autoCopy').checked) stopAutoCopy('Sin conexión con el lector; seguimiento detenido para evitar copiar coordenadas antiguas.');
   } finally {
     pollInFlight = false;
     const refreshImmediately = pollRequested;
@@ -627,6 +674,10 @@ $('#toggleList').addEventListener('click', () => {
   setListOpen(!$('#listCard').classList.contains('open'));
 });
 $('#copy').addEventListener('click', copyCoordinates);
+$('#autoCopy').addEventListener('change', () => {
+  if ($('#autoCopy').checked) void startAutoCopy();
+  else stopAutoCopy('Seguimiento detenido.');
+});
 $('#focusEstimate').addEventListener('click', () => {
   const resolved = herdEstimateResolution();
   if (!resolved) return;
