@@ -1,23 +1,24 @@
 window.GNR=window.GNR||{};
 import { readSaveFile } from './adf.js';
+import { DIAMOND_TROPHY_SCORES } from './trophy_scores.js';
 
 const SP={
- scimitar_horned_oryx:{n:'Órix de cimitarra',c:6,dia:153.49,go:1,cal:'7mm Magnum / .270'},
- plains_bison:{n:'Bisonte de las llanuras',c:9,dia:183.5,cal:'.338 / .470'},
- blackbuck:{n:'Antílope negro',c:3,dia:132.26,cal:'.243'},
- prong_horn:{n:'Berrendo',c:3,dia:108,cal:'.243'},
- axis_deer:{n:'Venado axis',c:3,dia:217.29,cal:'.243'},
- fallow_deer:{n:'Gamo',c:4,dia:249.99,go:1,cal:'.243 / .270'},
- barasingha:{n:'Barasingha',c:6,dia:226.05,cal:'7mm Magnum / .270'},
- pere_davids_deer:{n:'Venado del Padre David',c:6,dia:425.21,cal:'7mm Magnum / .270'},
- rio_grande_turkey:{n:'Pavo de Río Grande',c:1,dia:4.62,cal:'Escopeta / .22'},
- desert_bighorn_sheep:{n:'Borrego cimarrón',c:5,dia:196.93,cal:'.270 / 7mm Magnum'},
- nilgai:{n:'Nilgó',c:6,dia:94.89,cal:'7mm Magnum / .270'},
- rockymountain_elk:{n:'Uapití de las Rocosas',c:7,dia:481.41,cal:'7mm Magnum / .338'},
- whitetail_deer:{n:'Venado de cola blanca',c:4,dia:255.09,go:1,cal:'.243 / .270'},
- wild_hog:{n:'Jabalí salvaje',c:5,dia:144.25,cal:'.270 / 7mm Magnum'},
- sambar:{n:'Venado sambar',c:7,dia:166.43,cal:'7mm Magnum / .338'},
- ankole_watusi:{n:'Ankole-watusi',c:8,dia:467.8,cal:'.338 / .300 Canning'}
+ scimitar_horned_oryx:{n:'Órix de cimitarra',c:6,go:1,cal:'7mm Magnum / .270'},
+ plains_bison:{n:'Bisonte de las llanuras',c:9,cal:'.338 / .470'},
+ blackbuck:{n:'Antílope negro',c:3,cal:'.243'},
+ prong_horn:{n:'Berrendo',c:3,cal:'.243'},
+ axis_deer:{n:'Venado axis',c:3,cal:'.243'},
+ fallow_deer:{n:'Gamo',c:4,go:1,cal:'.243 / .270'},
+ barasingha:{n:'Barasingha',c:6,cal:'7mm Magnum / .270'},
+ pere_davids_deer:{n:'Venado del Padre David',c:6,cal:'7mm Magnum / .270'},
+ rio_grande_turkey:{n:'Pavo de Río Grande',c:1,cal:'Escopeta / .22'},
+ desert_bighorn_sheep:{n:'Borrego cimarrón',c:5,cal:'.270 / 7mm Magnum'},
+ nilgai:{n:'Nilgó',c:6,cal:'7mm Magnum / .270'},
+ rockymountain_elk:{n:'Uapití de las Rocosas',c:7,cal:'7mm Magnum / .338'},
+ whitetail_deer:{n:'Venado de cola blanca',c:4,go:1,cal:'.243 / .270'},
+ wild_hog:{n:'Jabalí salvaje',c:5,cal:'.270 / 7mm Magnum'},
+ sambar:{n:'Venado sambar',c:7,cal:'7mm Magnum / .338'},
+ ankole_watusi:{n:'Ankole-watusi',c:8,cal:'.338 / .300 Canning'}
 };
 const TN={F:'Come',D:'Bebe',R:'Descansa'};
 const $=id=>document.getElementById(id)||(window.GNR_PIP&&!window.GNR_PIP.closed?window.GNR_PIP.document.getElementById(id):null);
@@ -162,7 +163,7 @@ const centerOn=(ix,iy,k)=>{V.user=1;V.k=Math.max(V.k,k||2.5);V.x=vp.clientWidth/
 function herdsOf(sp){
   if(!save)return[];const pop=save.byHash[sp];if(!pop)return[];
   return pop.Groups.map((g,i)=>{const males=g.Animals.filter(a=>a.Gender===1);const best=males.reduce((b,a)=>a.Score>(b?b.Score:-1)?a:b,null);
-    return{i,g,n:g.Animals.length,m:males.length,best,dia:males.filter(a=>a.Score>=SP[sp].dia).length}});
+    return{i,g,n:g.Animals.length,m:males.length,best,dia:males.filter(a=>a.Score>=DIAMOND_TROPHY_SCORES[sp]).length}});
 }
 async function loadFiles(files,opt={}){
   const out=[];let ok=0;
@@ -327,7 +328,7 @@ function renderDetail(){
   const box=$('detail');const H=herdsOf(ui.sp);const o=sel!==null?H[sel]:null;if(!o){box.hidden=true;return}
   const sp=ui.sp,zi=zoneIndex(sp),sl=Z.sp[sp].slots,eh=effH(ui.h),adv=+ui.adv||0,si=slotAt(sp,eh);const cur=zi.get(o.g.NeedZonePathGuids[si]);
   const rows=o.g.NeedZonePathGuids.map((id,j)=>{const z=zi.get(id);if(!z)return'';const t=sl[j];return`<tr class="${j===si?'now':''}"><td>${hh(t[1])}–${hh(t[2])}<br><span class="pill" style="background:var(--${t[0]});font-size:11px;padding:0 8px">${TN[t[0]]}</span></td><td>X ${Math.round(z.x)}<br>Z ${Math.round(z.z)}</td><td><button type="button" data-copy="${Math.round(z.x)} ${Math.round(z.z)}" title="Copiar coordenadas" aria-label="Copiar coordenadas">📋</button> <button type="button" data-nav="${Math.round(z.x)} ${Math.round(z.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></td></tr>`}).join('');
-  const an=[...o.g.Animals].sort((a,b)=>b.Score-a.Score).map(a=>`<li>${a.Gender===1?'♂ macho':'♀ hembra'} · ${Math.round(a.Weight)} kg${a.Gender===1?` · ${f1(a.Score)}${a.Score>=SP[sp].dia?' <b class="dia">◆ diamante</b>':''}`:''}</li>`).join('');
+  const an=[...o.g.Animals].sort((a,b)=>b.Score-a.Score).map(a=>`<li>${a.Gender===1?'♂ macho':'♀ hembra'} · ${Math.round(a.Weight)} kg${a.Gender===1?` · ${f1(a.Score)}${a.Score>=DIAMOND_TROPHY_SCORES[sp]?' <b class="dia">◆ diamante</b>':''}`:''}</li>`).join('');
   renderDetail.si=si;box.hidden=false;
   box.innerHTML=`<div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><h3 style="margin:0;flex:1">${esc(SP[sp].n)} · manada #${o.i+1}</h3><button type="button" id="detClose" aria-label="Cerrar ficha">✕</button></div>
   ${cur?`<div class="zline now" id="detNow"><div><small><span id="detNowL">Ahora</span> · ${hh(sl[si][1])}–${hh(sl[si][2])}</small><span class="pill" style="background:var(--${sl[si][0]})">${TN[sl[si][0]]}</span> <b>${fmtXZ(cur.x,cur.z)}</b></div><span class="acts"><button type="button" data-copy="${Math.round(cur.x)} ${Math.round(cur.z)}" title="Copiar coordenadas" aria-label="Copiar coordenadas">📋</button><button type="button" data-nav="${Math.round(cur.x)} ${Math.round(cur.z)}" title="Navegar aquí" aria-label="Navegar aquí">🧭</button></span></div>`:''}
@@ -344,15 +345,15 @@ $('detail').onclick=async e=>{if(e.target.id==='detClose'){sel=null;renderHerds(
   const b=e.target.closest('[data-copy]');if(!b)return;const [x,z]=b.dataset.copy.split(' ');const txt=`X ${x}, Z ${z}`;
   const t0=b.dataset.t||(b.dataset.t=b.textContent);try{await navigator.clipboard.writeText(txt);b.textContent='✓'}catch(err){$('gx').value=x;$('gz').value=z;b.textContent='En «Ir»'}setTimeout(()=>{b.textContent=t0},1500)};
 function renderHerds(){renderDetail();
-  const sp=ui.sp,H=herdsOf(sp);$('herdHint').textContent=save?(H.length?`${H.length} manadas de ${SP[sp].n}. Diamante desde ${f1(SP[sp].dia)}.`:'Esta especie no aparece en la partida cargada.'):'Carga tu partida para ver tus manadas.';
+  const sp=ui.sp,H=herdsOf(sp);$('herdHint').textContent=save?(H.length?`${H.length} manadas de ${SP[sp].n}. Diamante desde ${f1(DIAMOND_TROPHY_SCORES[sp])}.`:'Esta especie no aparece en la partida cargada.'):'Carga tu partida para ver tus manadas.';
   const L=[...H].sort(ui.sort==='n'?(a,b)=>b.n-a.n:ui.sort==='i'?(a,b)=>a.i-b.i:(a,b)=>(b.best?b.best.Score:-1)-(a.best?a.best.Score:-1));
   $('herds').innerHTML=L.map(o=>`<button type="button" class="herd${o.i===sel?' sel':''}" data-herd="${o.i}"><b class="n">#${o.i+1}</b><span>${o.n} ${o.n===1?'animal':'animales'} · ${o.m} ♂${o.best?`<br><small>mejor ♂ ${Math.round(o.best.Weight)} kg</small>`:''}</span><span class="sc${o.dia?' dia':''}">${o.best?f1(o.best.Score):'—'}${o.dia?'<br><small class="dia">◆ diamante</small>':''}</span></button>`).join('');
 }
 $('herds').onclick=e=>{const b=e.target.closest('[data-herd]');if(!b)return;sel=+b.dataset.herd;renderHerds();const o=herdsOf(ui.sp)[sel],z=herdPos(ui.sp,o,ui.h);if(z){const[x,y]=toImg(z.x,z.z);$('coordMsg').textContent=`Manada #${o.i+1} ahora${z.mov?' (en camino)':''}: ${fmtXZ(z.x,z.z)}`;centerOn(x,y,3)}else draw()};
 function renderTrophies(){
   $('trophyHint').hidden=!!save;
-  $('tt').innerHTML=Object.entries(SP).map(([k,v])=>{const H=herdsOf(k);const all=H.flatMap(o=>o.g.Animals);const males=all.filter(a=>a.Gender===1);const best=males.reduce((b,a)=>a.Score>(b?b.Score:-1)?a:b,null);const nd=males.filter(a=>a.Score>=v.dia).length;const pct=best?Math.min(100,best.Score/v.dia*100):0;
-    return`<tr><td><b>${v.n}</b>${v.go?'<span class="go">Gran Uno</span>':''}</td><td class="num">${save?H.length:'—'}</td><td class="num">${save?all.length:'—'}</td><td>${best?`<b>${f1(best.Score)}</b> <small>· ${Math.round(best.Weight)} kg</small><div class="bar"><i style="width:${pct}%;${pct>=100?'background:var(--gold)':''}"></i></div>`:'—'}</td><td class="num">${f1(v.dia)}</td><td class="num">${save?(nd?`<b class="dia">◆ ${nd}</b>`:'0'):'—'}</td></tr>`}).join('')}
+  $('tt').innerHTML=Object.entries(SP).map(([k,v])=>{const H=herdsOf(k);const all=H.flatMap(o=>o.g.Animals);const males=all.filter(a=>a.Gender===1);const threshold=DIAMOND_TROPHY_SCORES[k];const best=males.reduce((b,a)=>a.Score>(b?b.Score:-1)?a:b,null);const nd=males.filter(a=>a.Score>=threshold).length;const pct=best?Math.min(100,best.Score/threshold*100):0;
+    return`<tr><td><b>${v.n}</b>${v.go?'<span class="go">Gran Uno</span>':''}</td><td class="num">${save?H.length:'—'}</td><td class="num">${save?all.length:'—'}</td><td>${best?`<b>${f1(best.Score)}</b> <small>· ${Math.round(best.Weight)} kg</small><div class="bar"><i style="width:${pct}%;${pct>=100?'background:var(--gold)':''}"></i></div>`:'—'}</td><td class="num">${f1(threshold)}</td><td class="num">${save?(nd?`<b class="dia">◆ ${nd}</b>`:'0'):'—'}</td></tr>`}).join('')}
 function renderSched(){if(!Z)return;const sn=$('schedNote');if(sn)sn.innerHTML=!calib?'Para comprobar estos horarios con tu partida, carga también <b>found_need_zones_adf</b> (la lectura automática lo hace sola).':!calib.n?'Todavía no descubres zonas en Goodnight Ranch: cuando el juego marque una en el mapa, la app comprobará su horario.':calib.diff.length?`Comprobado con ${calib.n} zonas descubiertas. Se corrigieron con la hora del juego: ${esc(calib.diff.join('; '))}.`:`✓ Comprobado con ${calib.n} zonas descubiertas en tu partida: los horarios coinciden.`;
   $('st').innerHTML=Object.entries(SP).sort((a,b)=>a[1].n.localeCompare(b[1].n)).map(([k,v])=>{const sl=Z.sp[k].slots;const bars=sl.map(s=>`<i title="${TN[s[0]]} ${hh(s[1])}–${hh(s[2])}" style="position:absolute;left:${s[1]/24*100}%;width:${(s[2]-s[1])/24*100}%;top:0;bottom:0;background:var(--${s[0]});border-right:1px solid var(--panel)"></i>`).join('');
     const d=sl.filter(s=>s[0]==='D');return`<tr><td><b>${v.n}</b></td><td class="num">${v.c}</td><td><div style="position:relative;height:16px;border-radius:4px;overflow:hidden;background:var(--line)">${bars}</div></td><td>${d.length?d.map(s=>hh(s[1])+'–'+hh(s[2])).join(', '):'No bebe'}</td><td>${v.cal}</td></tr>`}).join('')}

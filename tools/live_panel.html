@@ -22,33 +22,43 @@
     button{padding:7px 11px;cursor:pointer;font-weight:700}
     button:hover{border-color:var(--accent)}
     button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-    .filters{display:grid;gap:10px}
+    .filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}
+    .filter-search{grid-column:1/-1}
     .stats{display:flex;align-items:baseline;gap:8px;padding-top:10px;border-top:1px solid var(--line);color:var(--mute)}
     .stats strong{font-size:22px;color:var(--ink)}
-    #playerLocation{margin-top:12px;padding:10px 12px;border-radius:9px;background:#171d16;border:1px solid #ff705944}
+    #playerLocation{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:2px 8px;margin-top:10px;padding:8px 10px;border-radius:9px;background:#171d16;border:1px solid #ff705944}
     #playerTitle{font-weight:800;font-size:13px}
-    #playerCoords{font:700 13px/1.7 Consolas,monospace;color:var(--player);margin:4px 0}
-    #playerMeta{overflow-wrap:anywhere}
-    #selected{margin-top:12px;padding:12px;border-radius:9px;background:#171d16}
+    #playerCoords{font:700 12px/1.5 Consolas,monospace;color:var(--player);margin:0;text-align:right;white-space:nowrap}
+    #playerMeta{grid-column:1/-1;overflow-wrap:anywhere;font-size:11px}
+    #selected{margin-top:8px;padding:10px;border-radius:9px;background:#171d16}
     #selectedName{font-weight:800;font-size:15px}
-    #selectedCoords{font:700 14px/1.7 Consolas,monospace;color:var(--animal);margin:7px 0}
+    #selectedCoords{font:700 14px/1.5 Consolas,monospace;color:var(--animal);margin:4px 0}
     #selectedDistance{margin-top:4px}
     #copy{width:100%;background:#66502a;border-color:#967538;color:#fff}
-    .tip{font-size:12px;color:var(--mute);margin:10px 0 0}
+    .tip{font-size:12px;color:var(--mute);margin:8px 0 0}
     .tip b{color:var(--ink)}
-    .list-card{min-height:0;display:flex;flex-direction:column;flex:1}
-    .list-card:not([open]){flex:0}
-    .list-card[open]{min-height:200px}
-    .list-card summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none}
-    .list-card summary::-webkit-details-marker{display:none}
-    .list-card summary h2{margin:0}
-    .list-card[open] summary{margin-bottom:8px}
+    .list-card{min-height:0;display:flex;flex-direction:column;flex:1;overflow:hidden}
+    .list-card:not(.open){flex:0 0 auto}
+    .list-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:0;padding:0;border:0;background:transparent;text-align:left}
+    .list-toggle:hover{border-color:transparent;color:var(--ink)}
+    .list-title{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
+    .list-card.open .list-toggle{margin-bottom:8px}
     #listMeta{font-size:11px;color:var(--mute);text-align:right}
-    #animalList{overflow:auto;min-height:80px;flex:1;display:grid;align-content:start;gap:4px;padding-right:2px}
-    .animal-row{min-height:44px;width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;background:transparent;padding:6px 8px;font-size:12px;font-weight:500}
+    #animalList{overflow:auto;min-height:0;flex:1;display:grid;align-content:start;gap:4px;padding-right:2px}
+    #animalList[hidden]{display:none}
+    .animal-row{min-height:64px;width:100%;display:grid;grid-template-columns:minmax(0,1fr);align-content:center;gap:3px;text-align:left;background:transparent;padding:8px;font-size:12px;font-weight:500}
     .animal-row.selected{border-color:var(--accent);background:#66502a55}
-    .animal-row span{min-width:0}.animal-name{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .animal-row span{min-width:0}.animal-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .animal-name{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .animal-coords{font:11px Consolas,monospace;color:var(--mute);white-space:nowrap}
+    .animal-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:11px}
+    .animal-weight{font-weight:700;color:var(--animal)}
+    .animal-score{color:var(--mute)}
+    .trophy-badge{flex:0 0 auto;padding:2px 6px;border-radius:999px;background:#d4a84e22;color:#e8c86d;font-size:10px;font-weight:800}
+    .stationary-dot{color:#e34444;font-size:14px}
+    .quick-help{margin-top:8px}
+    .quick-help summary{cursor:pointer;color:var(--mute);font-size:12px}
+    .quick-help p{font-size:12px;color:var(--mute);margin:8px 0 0}
     #mapPanel{position:relative;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#171c16}
     canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
     canvas.dragging{cursor:grabbing}
@@ -58,10 +68,10 @@
     #mapHint{position:absolute;top:12px;left:12px;padding:7px 10px;background:#171d16e8;border:1px solid #ffffff20;border-radius:8px;color:var(--mute);font-size:11px;pointer-events:none}
     #toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:#66502a;color:#fff;padding:8px 12px;border-radius:8px;opacity:0;transition:opacity .15s;pointer-events:none}
     #toast.show{opacity:1}
-    @media(max-width:850px){main{height:auto;min-height:calc(100dvh - 64px);grid-template-columns:1fr;grid-template-rows:minmax(55vh,1fr) auto}#mapPanel{grid-row:1;min-height:55vh}aside{grid-row:2;display:grid;grid-template-columns:1fr 1fr}.filters-card{grid-column:1/-1}.list-card[open]{min-height:340px}}
-    @media(max-width:560px){header{padding:0 12px}.brand{gap:8px}main{padding:8px;gap:8px}aside{grid-template-columns:1fr}.filters-card{grid-column:auto}.list-card[open]{max-height:42vh}.animal-row{min-height:40px}}
+    @media(max-width:850px){main{height:auto;min-height:calc(100dvh - 64px);grid-template-columns:1fr;grid-template-rows:minmax(55vh,1fr) auto}#mapPanel{grid-row:1;min-height:55vh}aside{grid-row:2;display:grid;grid-template-columns:1fr 1fr}.filters-card{grid-column:1/-1}.list-card.open{min-height:240px}}
+    @media(max-width:560px){header{padding:0 12px}.brand{gap:8px}main{padding:8px;gap:8px}aside{grid-template-columns:1fr}.filters-card{grid-column:auto}.filters{grid-template-columns:1fr}.filter-search{grid-column:auto}.list-card.open{max-height:42vh}}
   </style>
-  <script src="/live_panel.js" defer></script>
+  <script type="module" src="/live_panel.js"></script>
 </head>
 <body>
   <header>
@@ -73,7 +83,8 @@
       <section class="card filters-card">
         <div class="filters">
           <div><label for="species">Especie</label><select id="species"><option value="">Todas las especies</option></select></div>
-          <div><label for="search">Buscar por especie, ID o coordenada</label><input id="search" type="search" placeholder="Ej. venado, -5200 o 145"></div>
+          <div><label for="trophyFilter">Trofeo</label><select id="trophyFilter"><option value="">Todos</option><option value="scored">Con puntuación</option><option value="diamond">Diamante potencial</option></select></div>
+          <div class="filter-search"><label for="search">Buscar especie, ID, kg o puntuación</label><input id="search" type="search" placeholder="Ej. venado, diamante o 130"></div>
         </div>
         <div class="stats"><strong id="count">—</strong><span>coincidencias del filtro</span></div>
         <div id="playerLocation" aria-live="polite">
@@ -88,14 +99,19 @@
           <div id="selectedDistance" class="tip">Selecciona un animal para ver la distancia desde ti.</div>
           <button type="button" id="copy" disabled>Copiar coordenadas</button>
         </div>
-        <p class="tip"><b>Para marcar en el juego:</b> inicia <code>tools\marcador.bat</code> en otra ventana, copia un punto aquí, abre el mapa del juego y pulsa F8.</p>
-        <p class="tip">Un punto rojo indica que el animal lleva al menos 15 s sin desplazamiento apreciable (umbral de 0,5 m). El conteo empieza al observarlo en el panel.</p>
-        <p class="tip">Los círculos con número agrupan puntos cercanos solo para facilitar la vista; no son identificadores oficiales de manada.</p>
+        <p class="tip"><span class="stationary-dot" aria-hidden="true">●</span> Rojo: se detuvo tras moverse (15 s, umbral 0,5 m); no confirma muerte.</p>
+        <details class="quick-help">
+          <summary>Ayuda para marcar y leer el mapa</summary>
+          <p>Inicia <code>tools\marcador.bat</code>, copia las coordenadas del animal y pulsa F8 con el mapa del juego abierto.</p>
+          <p>Los círculos numerados agrupan puntos cercanos para facilitar la vista; no son identificadores oficiales de manada.</p>
+        </details>
       </section>
-      <details class="card list-card" id="listCard">
-        <summary><h2>Resultados</h2><span id="listMeta">Filtra para explorar</span></summary>
-        <div id="animalList" aria-label="Lista de animales"></div>
-      </details>
+      <section class="card list-card" id="listCard">
+        <button class="list-toggle" id="toggleList" type="button" aria-expanded="false" aria-controls="animalList">
+          <span class="list-title">Resultados</span><span id="listMeta">Filtra para explorar</span>
+        </button>
+        <div id="animalList" aria-label="Lista de animales" hidden></div>
+      </section>
     </aside>
     <section id="mapPanel" aria-label="Mapa interactivo">
       <canvas id="map" aria-label="Mapa con ubicaciones de animales"></canvas>

@@ -1,4 +1,5 @@
-'use strict';
+import { isDiamondPotential } from '../src/trophy_scores.js';
+import { trackAnimalMovement } from './live_movement.js';
 
 const SPECIES_NAMES = {
   ankole_watusi: 'Ankole-watusi',
@@ -23,8 +24,6 @@ const MAP_WIDTH = 1058;
 const MAP_HEIGHT = 939;
 const FETCH_INTERVAL = 1500;
 const LIST_LIMIT = 100;
-const MOVEMENT_THRESHOLD_METERS = 0.5;
-const STATIONARY_AFTER_MS = 15_000;
 const canvas = document.querySelector('#map');
 const ctx = canvas.getContext('2d');
 const image = new Image();
@@ -48,6 +47,16 @@ const state = {
 const $ = selector => document.querySelector(selector);
 const readableName = key => SPECIES_NAMES[key] || key.replaceAll('_', ' ');
 const coordinates = animal => `X ${animal.x.toFixed(2)}, Z ${animal.z.toFixed(2)}`;
+
+function hasActiveFilters() {
+  return Boolean($('#species').value || $('#trophyFilter').value || $('#search').value.trim());
+}
+
+function setListOpen(open) {
+  $('#listCard').classList.toggle('open', open);
+  $('#animalList').hidden = !open;
+  $('#toggleList').setAttribute('aria-expanded', String(open));
+}
 
 function status(text, kind = '') {
   const el = $('#connection');
@@ -91,53 +100,16 @@ function toWorld(screenX, screenY) {
 
 function filteredAnimals() {
   const species = $('#species').value;
+  const trophy = $('#trophyFilter').value;
   const search = $('#search').value.trim().toLocaleLowerCase();
   return state.animals.filter(animal => {
     if (species && animal.species !== species) return false;
+    if (trophy === 'scored' && !(animal.score > 0)) return false;
+    if (trophy === 'diamond' && !isDiamondPotential(animal)) return false;
     if (!search) return true;
-    const text = `${readableName(animal.species)} ${animal.species} ${animal.id} ${animal.x} ${animal.z}`.toLocaleLowerCase();
+    const text = `${readableName(animal.species)} ${animal.species} ${animal.id} ${animal.x} ${animal.z} ${animal.weight} ${animal.score} ${isDiamondPotential(animal) ? 'diamante trofeo' : ''}`.toLocaleLowerCase();
     return text.includes(search);
   });
-}
-
-function trackAnimalMovement(animals, now = performance.now()) {
-  if (
-    state.lastMovementSampleAt !== null
-    && now - state.lastMovementSampleAt > FETCH_INTERVAL * 3
-  ) {
-    state.movementById.clear();
-  }
-  state.lastMovementSampleAt = now;
-
-  const seenIds = new Set();
-  for (const animal of animals) {
-    seenIds.add(animal.id);
-    if (!Number.isFinite(animal.x) || !Number.isFinite(animal.z)) {
-      state.movementById.delete(animal.id);
-      animal.stationary = false;
-      continue;
-    }
-
-    let movement = state.movementById.get(animal.id);
-    if (!movement || movement.species !== animal.species) {
-      movement = {
-        species: animal.species,
-        x: animal.x,
-        z: animal.z,
-        lastMovedAt: now,
-      };
-      state.movementById.set(animal.id, movement);
-    } else if (Math.hypot(animal.x - movement.x, animal.z - movement.z) >= MOVEMENT_THRESHOLD_METERS) {
-      movement.x = animal.x;
-      movement.z = animal.z;
-      movement.lastMovedAt = now;
-    }
-    animal.stationary = now - movement.lastMovedAt >= STATIONARY_AFTER_MS;
-  }
-
-  for (const id of state.movementById.keys()) {
-    if (!seenIds.has(id)) state.movementById.delete(id);
-  }
 }
 
 function refreshSpeciesOptions() {
@@ -162,16 +134,36 @@ function renderList(animals) {
     row.type = 'button';
     row.className = `animal-row${animal.id === state.selectedId ? ' selected' : ''}`;
     row.dataset.id = String(animal.id);
-    const title = document.createElement('span');
+    const heading = document.createElement('span');
+    heading.className = 'animal-heading';
     const name = document.createElement('span');
     name.className = 'animal-name';
-    name.textContent = `#${animal.id} · ${readableName(animal.species)}`;
-    const score = animal.score > 0 ? ` · ${animal.score.toFixed(1)}` : '';
+    name.textContent = `ID ${animal.id} · ${readableName(animal.species)}`;
+    heading.appendChild(name);
+    if (isDiamondPotential(animal)) {
+      const badge = document.createElement('span');
+      badge.className = 'trophy-badge';
+      badge.textContent = '◆ Diamante';
+      heading.appendChild(badge);
+    }
+
     const coord = document.createElement('span');
     coord.className = 'animal-coords';
-    coord.textContent = `X ${animal.x.toFixed(0)} · Z ${animal.z.toFixed(0)}${score}`;
-    title.append(name, document.createElement('br'), coord);
-    row.appendChild(title);
+    coord.textContent = `X ${animal.x.toFixed(0)} · Z ${animal.z.toFixed(0)}`;
+    const meta = document.createElement('span');
+    meta.className = 'animal-meta';
+    const weight = document.createElement('span');
+    weight.className = 'animal-weight';
+    weight.textContent = Number.isFinite(animal.weight) && animal.weight > 0
+      ? `${animal.weight.toFixed(1)} kg`
+      : 'Peso —';
+    const score = document.createElement('span');
+    score.className = 'animal-score';
+    score.textContent = Number.isFinite(animal.score) && animal.score > 0
+      ? `Puntuación ${animal.score.toFixed(1)}`
+      : 'Sin puntuación';
+    meta.append(weight, score);
+    row.append(heading, coord, meta);
     fragment.appendChild(row);
   }
   list.replaceChildren(fragment);
@@ -275,16 +267,17 @@ function renderSelection() {
   const animal = state.animals.find(a => a.id === state.selectedId);
   $('#selectedName').textContent = animal
     ? `#${animal.id} · ${readableName(animal.species)}`
-    : 'Selecciona un punto del mapa o de la lista';
+    : 'Selecciona un animal';
   $('#selectedCoords').textContent = animal ? coordinates(animal) : 'X —, Z —';
+  $('#selectedMeta').hidden = !animal;
   $('#selectedMeta').textContent = animal
-    ? `${animal.weight.toFixed(1)} kg · puntuación ${animal.score.toFixed(1)} · id de memoria (no es el número oficial de manada)`
+    ? `${animal.weight.toFixed(1)} kg · puntuación ${animal.score.toFixed(1)}${isDiamondPotential(animal) ? ' · ◆ Diamante potencial' : ''} · ID de memoria, no número oficial de manada`
     : '';
   $('#selectedDistance').textContent = animal && state.player
     ? `Distancia horizontal desde ti: ${Math.hypot(animal.x - state.player.x, animal.z - state.player.z).toFixed(1)} m`
     : animal
       ? 'Distancia desde tu posición no disponible.'
-      : 'Selecciona un animal para ver la distancia desde ti.';
+      : 'La distancia desde ti aparecerá aquí.';
   $('#copy').disabled = !animal;
 }
 
@@ -371,7 +364,7 @@ async function poll() {
     state.animals = Array.isArray(data.animals)
       ? data.animals.map((animal, index) => ({ ...animal, id: Number.isInteger(animal.id) ? animal.id : index }))
       : [];
-    trackAnimalMovement(state.animals);
+    trackAnimalMovement(state.animals, state);
     state.player = data.player
       && Number.isFinite(data.player.x)
       && Number.isFinite(data.player.y)
@@ -393,12 +386,19 @@ async function poll() {
 }
 
 $('#species').addEventListener('change', () => {
-  $('#listCard').open = !!($('#species').value || $('#search').value.trim());
+  setListOpen(hasActiveFilters());
   draw();
 });
 $('#search').addEventListener('input', () => {
-  $('#listCard').open = !!($('#species').value || $('#search').value.trim());
+  setListOpen(hasActiveFilters());
   draw();
+});
+$('#trophyFilter').addEventListener('change', () => {
+  setListOpen(hasActiveFilters());
+  draw();
+});
+$('#toggleList').addEventListener('click', () => {
+  setListOpen(!$('#listCard').classList.contains('open'));
 });
 $('#copy').addEventListener('click', copyCoordinates);
 $('#animalList').addEventListener('click', event => {

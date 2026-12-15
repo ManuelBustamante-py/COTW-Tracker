@@ -54,7 +54,7 @@ Solo para partida individual:
 
 1. Ejecuta `tools/live_animals.bat` mientras el juego está abierto.
 2. Mantén abierta la consola y abre `http://127.0.0.1:8765/`. La ruta `/api/live` queda como endpoint JSON.
-3. Usa el filtro de especie o busca por especie, ID o coordenada. El listado queda plegado hasta filtrar y muestra como máximo 100 resultados; el mapa mantiene todos los animales que coinciden. Selecciona un punto y copia sus coordenadas exactas. Tu posición aparece como un marcador coral independiente de los filtros, se puede centrar con ⌖ y muestra la distancia horizontal al animal seleccionado. Los animales sin desplazamiento apreciable (umbral de 0,5 m) durante al menos 15 segundos observados se muestran en rojo; el conteo empieza cuando el panel los detecta. El mapa permite zoom y desplazamiento; los grupos numerados solo representan puntos cercanos, no manadas oficiales.
+3. Filtra por especie o trofeo (animales con puntuación o potencial diamante), o busca por especie, ID, coordenada, peso o puntuación. Cada resultado muestra el peso en kg, la puntuación y la marca de diamante cuando alcanza el umbral de esa especie. El listado queda plegado hasta filtrar y muestra como máximo 100 resultados; el mapa mantiene todos los animales que coinciden. Selecciona un punto y copia sus coordenadas exactas. Tu posición aparece como un marcador coral independiente de los filtros, se puede centrar con ⌖ y muestra la distancia horizontal al animal seleccionado. Un animal solo se marca en rojo si el panel lo observó moverse al menos 0,5 m y luego permanece 15 segundos sin volver a desplazarse esa distancia; es un indicio de que se detuvo, no una confirmación de muerte. El mapa permite zoom y desplazamiento; los grupos numerados solo representan puntos cercanos, no manadas oficiales.
 4. En otra consola ejecuta `tools/marcador.bat`; con el mapa del juego abierto, pulsa **F8** para colocar el marcador con las coordenadas copiadas.
 
 La primera ejecución localiza la tabla de animales; después guarda una posición para arrancar más rápido. La posición del jugador solo se lee cuando el SHA-256 del ejecutable coincide con un build verificado; tras un parche no compatible, el panel indicará que no está disponible, sin recurrir a la posición guardada. El lector solo consulta memoria, no modifica procesos, partidas ni archivos del juego. Algunas regiones pueden tardar más al abrir la partida o tras cargar otra reserva. Para permitir que una app publicada consulte el endpoint local, agrega su origen explícitamente, por ejemplo `tools\live_animals.bat --origin https://tu-app.example`.
@@ -74,6 +74,7 @@ Estructura:
 index.html            interfaz y estilos
 src/app.js            punto de entrada
 src/main.js           mapa, manadas, reloj, trofeos y coordenadas
+src/trophy_scores.js  umbrales de diamante compartidos por el mapa y el panel local
 src/adf.js            lector del formato ADF del motor Apex (partidas del juego)
 src/folder.js         lectura automática de la carpeta (File System Access API)
 src/pip.js            overlay siempre encima (Document Picture-in-Picture)
@@ -84,6 +85,7 @@ public/map.jpg        captura del mapa del juego
 tools/                scripts en Python para regenerar los datos
 tools/live_panel.html panel interactivo local para posiciones en vivo
 tools/live_panel.js   mapa, filtros y copia de coordenadas del panel en vivo
+tools/live_movement.js seguimiento de movimiento para el marcador de animales detenidos
 ```
 
 ## Sesiones compartidas (Supabase)
