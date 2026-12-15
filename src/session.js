@@ -221,10 +221,20 @@ function sendClock(force) {
 
 function myPresence() {
   const pl = window.GNR.getPlayer && window.GNR.getPlayer();
-  const pos = S.myPos || (pl ? { x: pl.x, z: pl.z } : null);
-  return { id: me.id, name: me.name || 'Cazador', color: me.color, host: S.host, x: pos ? Math.round(pos.x) : null, z: pos ? Math.round(pos.z) : null };
+  const live = pl?.live === true;
+  const pos = live ? { x: pl.x, z: pl.z } : S.myPos || (pl ? { x: pl.x, z: pl.z } : null);
+  return {
+    id: me.id,
+    name: me.name || 'Cazador',
+    color: me.color,
+    host: S.host,
+    live,
+    x: pos ? Math.round(pos.x) : null,
+    z: pos ? Math.round(pos.z) : null,
+  };
 }
 const track = () => S.ch && S.ready && S.ch.track(myPresence());
+const readerDownload = '<a class="btn" href="/live_animals_guest.bat" download="cotw-live-reader.bat">Descargar lector (.bat)</a>';
 
 function render() {
   const box = $('sessCard'); if (!box) return;
@@ -234,34 +244,49 @@ function render() {
   }
   if (!S.code) {
     box.innerHTML = `<h3>Sesión compartida</h3>
-      <p class="mute" style="font-size:13px;margin:0 0 8px">El anfitrión crea la sesión y comparte el link. Los demás ven sus manadas, la hora, los jugadores y, si el anfitrión ejecuta el lector local, sus animales en vivo.</p>
-      <input type="text" id="sName" placeholder="Tu nombre en el mapa" maxlength="20" value="${esc(me.name)}">
+      <p class="mute" style="font-size:13px;margin:0 0 8px">El anfitrión crea la sesión y comparte el link. Usa tu nombre de cazador para que los demás te reconozcan en el mapa.</p>
+      <label class="field" for="sName">Nombre de cazador (idealmente igual que en el juego)
+        <input type="text" id="sName" placeholder="Nombre de cazador" maxlength="32" value="${esc(me.name)}">
+      </label>
       <div class="row" style="margin-top:8px"><button type="button" id="sHost" style="background:var(--acc);color:#fff;border-color:var(--acc)">Crear sesión (soy anfitrión)</button></div>
       <div class="row" style="margin-top:8px"><input type="text" id="sCode" placeholder="Código" maxlength="8" style="flex:1;text-transform:uppercase"><button type="button" id="sJoin">Unirme</button></div>
+      <div class="row" style="margin-top:8px">${readerDownload}</div>
+      <p class="hint">Para mostrar tu posición en vivo, descarga y ejecuta el lector en el mismo PC donde juegas. El nombre se muestra como etiqueta; no se verifica contra el juego. Si el navegador pide permiso de red local, permítelo.</p>
       <p class="msg" id="sMsg"></p>`;
-    $('sName').oninput = (e) => { me.name = e.target.value.trim().slice(0, 20); saveMe(); };
-    $('sHost').onclick = () => join(Math.random().toString(36).slice(2, 8).toUpperCase(), true);
-    $('sJoin').onclick = () => { const c = $('sCode').value.trim().toUpperCase(); if (/^[A-Z0-9]{4,8}$/.test(c)) join(c, false); else msg('Escribe el código de 6 letras que te pasó el anfitrión.'); };
+    const setHunterName = () => {
+      me.name = $('sName').value.trim().slice(0, 32);
+      if (!me.name) { msg('Escribe tu nombre de cazador para que aparezca en el mapa.'); return false; }
+      saveMe();
+      return true;
+    };
+    $('sHost').onclick = () => { if (setHunterName()) join(Math.random().toString(36).slice(2, 8).toUpperCase(), true); };
+    $('sJoin').onclick = () => {
+      if (!setHunterName()) return;
+      const c = $('sCode').value.trim().toUpperCase();
+      if (/^[A-Z0-9]{4,8}$/.test(c)) join(c, false);
+      else msg('Escribe el código de 6 letras que te pasó el anfitrión.');
+    };
     const q = new URLSearchParams(location.search).get('s');
     if (q) $('sCode').value = q.toUpperCase();
     return;
   }
   const link = `${location.origin}${location.pathname}?s=${S.code}`;
-  const list = Object.values(S.peers).map((p) => `<li><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(p.color)}"></span> ${esc(p.name)}${p.host ? ' <small>(anfitrión)</small>' : ''}${p.id === me.id ? ' <small>(tú)</small>' : ''}${p.x == null ? ' <small class="mute">sin posición</small>' : ''}</li>`).join('');
+  const list = Object.values(S.peers).map((p) => `<li><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(p.color)}"></span> ${esc(p.name)}${p.host ? ' <small>(anfitrión)</small>' : ''}${p.id === me.id ? ' <small>(tú)</small>' : ''}${p.x == null ? ' <small class="mute">sin posición</small>' : p.live ? ' <small>· en vivo</small>' : ''}</li>`).join('');
   box.innerHTML = `<h3>Sesión ${esc(S.code)}${S.host ? ' · eres anfitrión' : ''}</h3>
     <div class="row"><input type="text" readonly value="${esc(link)}" id="sLink" style="flex:1;font-size:13px"><button type="button" id="sCopy">Copiar link</button></div>
     <ul style="margin:8px 0;padding-left:4px;list-style:none;font-size:14px">${list || '<li class="mute">Conectando…</li>'}</ul>
-    <div class="row"><button type="button" id="sHere">📍 Estoy aquí</button>${S.host ? '<button type="button" id="sResend">Reenviar manadas</button>' : ''}<button type="button" id="sLeave">Salir</button></div>
+    <div class="row"><button type="button" id="sHere">📍 Estoy aquí</button>${S.host ? '<button type="button" id="sResend">Reenviar manadas</button>' : ''}<button type="button" id="sLeave">Salir</button>${readerDownload}</div>
+    <p class="hint">Conectado como <b>${esc(me.name || 'Cazador')}</b>. Con el lector ejecutándose, tu posición aparece como marcador en vivo para los demás.</p>
     <p class="msg" id="sMsg"></p>`;
   $('sCopy').onclick = async () => { try { await navigator.clipboard.writeText(link); msg('Link copiado.'); } catch (e) { $('sLink').select(); } };
-  $('sHere').onclick = () => { msg('Haz clic en el mapa donde estás.'); window.GNR.pick(([x, z]) => { S.myPos = { x, z }; track(); msg(''); }); };
+  $('sHere').onclick = () => { msg('Haz clic en el mapa donde estás.'); window.GNR.pick(([x, z]) => { S.myPos = { x, z }; window.GNR.setManualPlayerPosition(S.myPos); track(); msg(''); }); };
   $('sLeave').onclick = leave;
   if ($('sResend')) $('sResend').onclick = () => { sendPop(); sendClock(true); send('marks', { list: S.marks }); msg('Manadas reenviadas.'); };
 }
 
 async function join(code, host) {
   if (!S.sb) S.sb = createClient(URL, KEY, { realtime: { params: { eventsPerSecond: 20 } } });
-  S.code = code; S.host = host; S.peers = {}; S.marks = []; S.incoming = {}; S.incomingLive.clear(); S.sentPop = 0; S.lastClock = ''; S.lastLiveSnapshot = null; S.lastLiveReceivedAt = 0; S.pendingLiveSnapshot = null; S.ready = false;
+  S.code = code; S.host = host; S.peers = {}; S.marks = []; S.myPos = null; S.incoming = {}; S.incomingLive.clear(); S.sentPop = 0; S.lastClock = ''; S.lastLiveSnapshot = null; S.lastLiveReceivedAt = 0; S.pendingLiveSnapshot = null; S.ready = false;
   const ch = S.sb.channel('cotw-' + code, { config: { broadcast: { self: false }, presence: { key: me.id } } });
   S.ch = ch;
   ch.on('broadcast', { event: 'pop' }, ({ payload: p }) => {
@@ -316,7 +341,7 @@ async function join(code, host) {
 
 async function leave() {
   const ch = S.ch;
-  S.ch = null; S.ready = false; S.code = null; S.host = false; S.peers = {}; S.marks = []; S.incoming = {}; S.incomingLive.clear(); S.lastLiveSnapshot = null; S.lastLiveReceivedAt = 0; S.pendingLiveSnapshot = null;
+  S.ch = null; S.ready = false; S.code = null; S.host = false; S.peers = {}; S.marks = []; S.myPos = null; S.incoming = {}; S.incomingLive.clear(); S.lastLiveSnapshot = null; S.lastLiveReceivedAt = 0; S.pendingLiveSnapshot = null;
   if (ch) await S.sb.removeChannel(ch);
   history.replaceState(null, '', location.pathname);
   render(); window.GNR.draw();
@@ -331,6 +356,7 @@ export function initSession() {
     S.lastLiveSnapshot = snapshot;
     await sendLiveSnapshot(snapshot);
   };
+  window.GNR.trackSessionPosition = track;
   render();
   // dibujar a los demás jugadores y las marcas compartidas sobre el mapa
   window.GNR.extraSvg = ({ toImg, k }) => {
@@ -344,7 +370,8 @@ export function initSession() {
     for (const p of Object.values(S.peers)) {
       if (p.x == null || p.id === me.id) continue;
       const [x, y] = toImg(p.x, p.z);
-      s += `<circle cx="${x}" cy="${y}" r="${q * 0.8}" fill="${esc(p.color)}" stroke="#fff" stroke-width="${(2 / Math.sqrt(k)).toFixed(2)}"/><text x="${x + q}" y="${y - q * 0.4}" style="font-size:${fs}px">${esc(p.name)}</text>`;
+      const label = `${p.name}${p.live ? ' · en vivo' : ''}`;
+      s += `<circle cx="${x}" cy="${y}" r="${q * 0.8}" fill="${esc(p.color)}" stroke="#fff" stroke-width="${(2 / Math.sqrt(k)).toFixed(2)}"/><text x="${x + q}" y="${y - q * 0.4}" style="font-size:${fs}px">${esc(label)}</text>`;
     }
     return s;
   };

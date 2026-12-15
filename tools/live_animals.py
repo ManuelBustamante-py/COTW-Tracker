@@ -454,6 +454,7 @@ def main():
 
     Handler.reader = reader
     Handler.allowed_origins = {
+        "https://cotw-tracker.vercel.app",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:4173",

@@ -55,6 +55,29 @@ function setLiveSnapshot(snapshot){
   draw();
   postLiveSnapshot();
 }
+function setLivePlayerPosition(position){
+  if(!position||!Number.isFinite(position.x)||!Number.isFinite(position.z)){
+    if(player?.live){
+      player={...player,live:false};
+      draw();
+      if(window.GNR.trackSessionPosition)window.GNR.trackSessionPosition();
+    }
+    return;
+  }
+  const when=Number.isFinite(position.updated)?position.updated*1000:Date.now();
+  if(player?.live&&Math.round(player.x)===Math.round(position.x)&&Math.round(player.z)===Math.round(position.z)){
+    player={...player,when};
+    return;
+  }
+  player={...(player||{}),x:position.x,z:position.z,when,live:true};
+  draw();
+  if(window.GNR.trackSessionPosition)window.GNR.trackSessionPosition();
+}
+function setManualPlayerPosition(position){
+  if(!position||!Number.isFinite(position.x)||!Number.isFinite(position.z))return;
+  player={...(player||{}),x:position.x,z:position.z,when:Date.now(),live:false};
+  draw();
+}
 setInterval(()=>{
   const session=window.GNR.getSessionInfo&&window.GNR.getSessionInfo();
   if(
@@ -80,6 +103,7 @@ setInterval(()=>{
 },2000);
 function setLocalLiveSnapshot(snapshot){
   trackAnimalMovement(snapshot.animals,liveMovementState);
+  setLivePlayerPosition(snapshot.player);
   setLiveSnapshot({...snapshot,fallStateAuthoritative:true});
 }
 if(liveFrame){
@@ -465,7 +489,16 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&addMode)$('addMode'
     const pollLive=async()=>{
       const session=window.GNR.getSessionInfo&&window.GNR.getSessionInfo();
       if(session&&session.code&&!session.host){
-        if(!liveAnimals.length&&!liveSnapshotStale)$('liveStatus').textContent='Esperando los animales en vivo del anfitrión…';
+        try{
+          const r=await fetch('http://127.0.0.1:8765/api/live',{cache:'no-store'});
+          if(!r.ok)throw new Error(`HTTP ${r.status}`);
+          const d=await r.json();
+          if(!d.ok)throw new Error(d.error||'Lectura local no disponible');
+          setLivePlayerPosition(d.player);
+        }catch(e){
+          setLivePlayerPosition(null);
+        }
+        if(!liveAnimals.length&&!lastLiveSnapshot)$('liveStatus').textContent='Esperando los animales en vivo del anfitrión…';
         setTimeout(pollLive,1500);
         return;
       }
@@ -483,7 +516,10 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&addMode)$('addMode'
           });
         }
       }catch(e){
-        const snapshot={ok:false,count:0,updated:Math.floor(Date.now()/1000),animals:[],player:null,player_error:'',error:`${e.message||'lector no disponible'}; ejecuta tools\\live_animals.bat`};
+        const detail=e instanceof TypeError
+          ? `No se pudo conectar al lector; comprueba que esté abierto y autorice ${location.origin}.`
+          : `${e.message||'Lector no disponible'}; ejecuta tools\\live_animals.bat`;
+        const snapshot={ok:false,count:0,updated:Math.floor(Date.now()/1000),animals:[],player:null,player_error:'',error:detail};
         setLocalLiveSnapshot(snapshot);
         if(window.GNR.publishLiveSnapshot){
           Promise.resolve(window.GNR.publishLiveSnapshot(snapshot)).catch(error=>{
@@ -498,7 +534,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&addMode)$('addMode'
       setLive:on=>{if(on&&!live)$('live').onclick();if(!on&&live)$('live').onclick()},isLive:()=>!!live,getLive:()=>live,
       setClock:(st)=>{ if(st.live){if(live)clearInterval(liveT);$('live').onclick(null,{h0:st.h0,t0:st.t0})}else{if(live)$('live').onclick();ui.h=st.h;renderClock();draw()} },
       receiveLiveSnapshot:setLiveSnapshot,
-      getPopBuf:()=>popBuf,getPlayer:()=>player,pick:cb=>{pickCb=cb;vp.classList.add('add')},toImg,centerOn,
+      getPopBuf:()=>popBuf,getPlayer:()=>player,setLivePlayerPosition,setManualPlayerPosition,pick:cb=>{pickCb=cb;vp.classList.add('add')},toImg,centerOn,
       ready:true});document.dispatchEvent(new Event('gnr-ready'));
   }catch(e){$('status').textContent='No se pudieron cargar las zonas del mapa. Recarga la página.'}
 })();
