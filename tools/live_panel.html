@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141810">
+  <title>Animales en vivo · COTW Tracker</title>
+  <style>
+    :root{color-scheme:dark;--bg:#141810;--panel:#20271d;--panel2:#293326;--ink:#f0f1e7;--mute:#a9b29f;--line:#3a4635;--accent:#d4a84e;--animal:#80e0c3}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+    header{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid var(--line);background:#191f17}
+    h1{font-size:18px;margin:0}h2{font-size:13px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
+    .brand{display:flex;align-items:center;gap:12px}.brand i{width:12px;height:12px;border-radius:50%;background:var(--animal);box-shadow:0 0 16px #80e0c377}
+    #connection{color:var(--mute);font-size:12px;text-align:right}#connection.online{color:var(--animal)}#connection.error{color:#ff9b82}
+    main{height:calc(100dvh - 64px);min-height:450px;display:grid;grid-template-columns:330px minmax(0,1fr);gap:12px;padding:12px}
+    aside{min-height:0;display:flex;flex-direction:column;gap:12px}
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+    label{display:block;color:var(--mute);font-size:12px;font-weight:600;margin:0 0 5px}
+    select,input,button{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:8px;background:var(--panel2);min-height:38px}
+    select,input{width:100%;padding:7px 10px}
+    button{padding:7px 11px;cursor:pointer;font-weight:700}
+    button:hover{border-color:var(--accent)}
+    button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .filters{display:grid;gap:10px}
+    .stats{display:flex;align-items:baseline;gap:8px;padding-top:10px;border-top:1px solid var(--line);color:var(--mute)}
+    .stats strong{font-size:22px;color:var(--ink)}
+    #selected{margin-top:12px;padding:12px;border-radius:9px;background:#171d16}
+    #selectedName{font-weight:800;font-size:15px}
+    #selectedCoords{font:700 14px/1.7 Consolas,monospace;color:var(--animal);margin:7px 0}
+    #copy{width:100%;background:#66502a;border-color:#967538;color:#fff}
+    .tip{font-size:12px;color:var(--mute);margin:10px 0 0}
+    .tip b{color:var(--ink)}
+    .list-card{min-height:0;display:flex;flex-direction:column;flex:1}
+    .list-card:not([open]){flex:0}
+    .list-card[open]{min-height:200px}
+    .list-card summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none}
+    .list-card summary::-webkit-details-marker{display:none}
+    .list-card summary h2{margin:0}
+    .list-card[open] summary{margin-bottom:8px}
+    #listMeta{font-size:11px;color:var(--mute);text-align:right}
+    #animalList{overflow:auto;min-height:80px;flex:1;display:grid;align-content:start;gap:4px;padding-right:2px}
+    .animal-row{min-height:44px;width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;background:transparent;padding:6px 8px;font-size:12px;font-weight:500}
+    .animal-row.selected{border-color:var(--accent);background:#66502a55}
+    .animal-row span{min-width:0}.animal-name{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .animal-coords{font:11px Consolas,monospace;color:var(--mute);white-space:nowrap}
+    #mapPanel{position:relative;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#171c16}
+    canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+    canvas.dragging{cursor:grabbing}
+    .map-controls{position:absolute;right:12px;top:12px;display:grid;gap:6px}
+    .map-controls button{width:40px;height:40px;padding:0;background:#171d16e8;font-size:18px}
+    #cursorCoords{position:absolute;left:12px;bottom:12px;background:#171d16e8;color:var(--animal);padding:7px 10px;border:1px solid #ffffff20;border-radius:8px;font:700 12px Consolas,monospace;pointer-events:none}
+    #mapHint{position:absolute;top:12px;left:12px;padding:7px 10px;background:#171d16e8;border:1px solid #ffffff20;border-radius:8px;color:var(--mute);font-size:11px;pointer-events:none}
+    #toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:#66502a;color:#fff;padding:8px 12px;border-radius:8px;opacity:0;transition:opacity .15s;pointer-events:none}
+    #toast.show{opacity:1}
+    @media(max-width:850px){main{height:auto;min-height:calc(100dvh - 64px);grid-template-columns:1fr;grid-template-rows:minmax(55vh,1fr) auto}#mapPanel{grid-row:1;min-height:55vh}aside{grid-row:2;display:grid;grid-template-columns:1fr 1fr}.filters-card{grid-column:1/-1}.list-card[open]{min-height:340px}}
+    @media(max-width:560px){header{padding:0 12px}.brand{gap:8px}main{padding:8px;gap:8px}aside{grid-template-columns:1fr}.filters-card{grid-column:auto}.list-card[open]{max-height:42vh}.animal-row{min-height:40px}}
+  </style>
+  <script src="/live_panel.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><i aria-hidden="true"></i><h1>Animales en vivo · Goodnight Ranch</h1></div>
+    <div id="connection" role="status">Conectando con el lector local…</div>
+  </header>
+  <main>
+    <aside>
+      <section class="card filters-card">
+        <div class="filters">
+          <div><label for="species">Especie</label><select id="species"><option value="">Todas las especies</option></select></div>
+          <div><label for="search">Buscar por especie, ID o coordenada</label><input id="search" type="search" placeholder="Ej. venado, -5200 o 145"></div>
+        </div>
+        <div class="stats"><strong id="count">—</strong><span>coincidencias del filtro</span></div>
+        <div id="selected">
+          <div id="selectedName">Selecciona un punto del mapa o de la lista</div>
+          <div id="selectedCoords">X —, Z —</div>
+          <div id="selectedMeta" class="tip"></div>
+          <button type="button" id="copy" disabled>Copiar coordenadas</button>
+        </div>
+        <p class="tip"><b>Para marcar en el juego:</b> inicia <code>tools\marcador.bat</code> en otra ventana, copia un punto aquí, abre el mapa del juego y pulsa F8.</p>
+        <p class="tip">Los círculos con número agrupan puntos cercanos solo para facilitar la vista; no son identificadores oficiales de manada.</p>
+      </section>
+      <details class="card list-card" id="listCard">
+        <summary><h2>Resultados</h2><span id="listMeta">Filtra para explorar</span></summary>
+        <div id="animalList" aria-label="Lista de animales"></div>
+      </details>
+    </aside>
+    <section id="mapPanel" aria-label="Mapa interactivo">
+      <canvas id="map" aria-label="Mapa con ubicaciones de animales"></canvas>
+      <div id="mapHint">Arrastra para mover · rueda para zoom · selecciona un punto</div>
+      <div class="map-controls">
+        <button id="zoomIn" type="button" aria-label="Acercar">+</button>
+        <button id="zoomOut" type="button" aria-label="Alejar">−</button>
+        <button id="fit" type="button" aria-label="Ver mapa completo">⤢</button>
+        <button id="focus" type="button" aria-label="Centrar animal seleccionado">◎</button>
+      </div>
+      <div id="cursorCoords">X —, Z —</div>
+      <div id="toast" role="status"></div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,373 @@
+'use strict';
+
+const SPECIES_NAMES = {
+  ankole_watusi: 'Ankole-watusi',
+  axis_deer: 'Venado axis',
+  barasingha: 'Barasingha',
+  blackbuck: 'Antílope negro',
+  desert_bighorn_sheep: 'Borrego cimarrón',
+  fallow_deer: 'Gamo',
+  nilgai: 'Nilgó',
+  pere_davids_deer: 'Venado del Padre David',
+  plains_bison: 'Bisonte de las llanuras',
+  prong_horn: 'Berrendo',
+  rio_grande_turkey: 'Pavo de Río Grande',
+  rockymountain_elk: 'Uapití de las Rocosas',
+  sambar: 'Venado sambar',
+  scimitar_horned_oryx: 'Órix de cimitarra',
+  whitetail_deer: 'Venado de cola blanca',
+  wild_hog: 'Jabalí salvaje',
+};
+
+const MAP_WIDTH = 1058;
+const MAP_HEIGHT = 939;
+const FETCH_INTERVAL = 1500;
+const LIST_LIMIT = 100;
+const canvas = document.querySelector('#map');
+const ctx = canvas.getContext('2d');
+const image = new Image();
+const state = {
+  cal: null,
+  animals: [],
+  selectedId: null,
+  scale: 1,
+  offsetX: 0,
+  offsetY: 0,
+  dpr: 1,
+  groups: [],
+  drag: null,
+  pointerMoved: false,
+};
+
+const $ = selector => document.querySelector(selector);
+const readableName = key => SPECIES_NAMES[key] || key.replaceAll('_', ' ');
+const coordinates = animal => `X ${animal.x.toFixed(2)}, Z ${animal.z.toFixed(2)}`;
+
+function status(text, kind = '') {
+  const el = $('#connection');
+  el.textContent = text;
+  el.className = kind;
+}
+
+function resizeCanvas() {
+  const rect = canvas.getBoundingClientRect();
+  state.dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, Math.round(rect.width * state.dpr));
+  canvas.height = Math.max(1, Math.round(rect.height * state.dpr));
+  if (state.cal) fitMap(false);
+  draw();
+}
+
+function fitMap(redraw = true) {
+  const rect = canvas.getBoundingClientRect();
+  const padding = 22;
+  state.scale = Math.min((rect.width - padding * 2) / MAP_WIDTH, (rect.height - padding * 2) / MAP_HEIGHT);
+  state.offsetX = (rect.width - MAP_WIDTH * state.scale) / 2;
+  state.offsetY = (rect.height - MAP_HEIGHT * state.scale) / 2;
+  if (redraw) draw();
+}
+
+function toImage(x, z) {
+  const c = state.cal;
+  return [c.ox + (x - c.x0) * c.sx, c.oz + (z - c.z0) * c.sz];
+}
+
+function toScreen(x, y) {
+  return [state.offsetX + x * state.scale, state.offsetY + y * state.scale];
+}
+
+function toWorld(screenX, screenY) {
+  const imageX = (screenX - state.offsetX) / state.scale;
+  const imageY = (screenY - state.offsetY) / state.scale;
+  const c = state.cal;
+  return [c.x0 + (imageX - c.ox) / c.sx, c.z0 + (imageY - c.oz) / c.sz];
+}
+
+function filteredAnimals() {
+  const species = $('#species').value;
+  const search = $('#search').value.trim().toLocaleLowerCase();
+  return state.animals.filter(animal => {
+    if (species && animal.species !== species) return false;
+    if (!search) return true;
+    const text = `${readableName(animal.species)} ${animal.species} ${animal.id} ${animal.x} ${animal.z}`.toLocaleLowerCase();
+    return text.includes(search);
+  });
+}
+
+function refreshSpeciesOptions() {
+  const select = $('#species');
+  const selected = select.value;
+  const species = [...new Set(state.animals.map(a => a.species))].sort((a, b) => readableName(a).localeCompare(readableName(b), 'es'));
+  select.replaceChildren(new Option('Todas las especies', ''));
+  for (const key of species) {
+    const count = state.animals.filter(a => a.species === key).length;
+    select.add(new Option(`${readableName(key)} (${count})`, key));
+  }
+  if (species.includes(selected)) select.value = selected;
+}
+
+function renderList(animals) {
+  const list = $('#animalList');
+  const scrollTop = list.scrollTop;
+  const shown = animals.slice(0, LIST_LIMIT);
+  const fragment = document.createDocumentFragment();
+  for (const animal of shown) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = `animal-row${animal.id === state.selectedId ? ' selected' : ''}`;
+    row.dataset.id = String(animal.id);
+    const title = document.createElement('span');
+    const name = document.createElement('span');
+    name.className = 'animal-name';
+    name.textContent = `#${animal.id} · ${readableName(animal.species)}`;
+    const score = animal.score > 0 ? ` · ${animal.score.toFixed(1)}` : '';
+    const coord = document.createElement('span');
+    coord.className = 'animal-coords';
+    coord.textContent = `X ${animal.x.toFixed(0)} · Z ${animal.z.toFixed(0)}${score}`;
+    title.append(name, document.createElement('br'), coord);
+    row.appendChild(title);
+    fragment.appendChild(row);
+  }
+  list.replaceChildren(fragment);
+  list.scrollTop = scrollTop;
+  $('#listMeta').textContent = animals.length > LIST_LIMIT
+    ? `${LIST_LIMIT} / ${animals.length} · refina la búsqueda`
+    : `${animals.length} resultados`;
+  $('#count').textContent = animals.length.toLocaleString('es-CL');
+}
+
+function draw(updateSidebar = true) {
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+  ctx.fillStyle = '#171c16';
+  ctx.fillRect(0, 0, rect.width, rect.height);
+
+  if (image.complete && image.naturalWidth) {
+    ctx.drawImage(image, state.offsetX, state.offsetY, MAP_WIDTH * state.scale, MAP_HEIGHT * state.scale);
+  }
+
+  const animals = filteredAnimals();
+  const grouped = new Map();
+  for (const animal of animals) {
+    if (!Number.isFinite(animal.x) || !Number.isFinite(animal.z)) continue;
+    const [imageX, imageY] = toImage(animal.x, animal.z);
+    const [x, y] = toScreen(imageX, imageY);
+    if (x < -30 || y < -30 || x > rect.width + 30 || y > rect.height + 30) continue;
+    const cell = 18;
+    const key = `${Math.floor(x / cell)}:${Math.floor(y / cell)}`;
+    if (!grouped.has(key)) grouped.set(key, { x: 0, y: 0, items: [] });
+    const group = grouped.get(key);
+    group.x += x;
+    group.y += y;
+    group.items.push(animal);
+  }
+
+  state.groups = [...grouped.values()].map(group => ({
+    ...group,
+    x: group.x / group.items.length,
+    y: group.y / group.items.length,
+  }));
+  for (const group of state.groups) {
+    const selected = group.items.some(a => a.id === state.selectedId);
+    const radius = group.items.length > 1 ? Math.min(15, 7 + Math.log2(group.items.length)) : 4;
+    ctx.beginPath();
+    ctx.arc(group.x, group.y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = selected ? '#f3bd55' : group.items.length > 1 ? '#2e9b79' : '#80e0c3';
+    ctx.fill();
+    ctx.lineWidth = selected ? 2 : 1;
+    ctx.strokeStyle = '#101510';
+    ctx.stroke();
+    if (group.items.length > 1) {
+      ctx.fillStyle = '#fff';
+      ctx.font = '700 10px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(group.items.length), group.x, group.y);
+    }
+  }
+  if (updateSidebar) {
+    renderList(animals);
+    renderSelection();
+  }
+}
+
+function renderSelection() {
+  const animal = state.animals.find(a => a.id === state.selectedId);
+  $('#selectedName').textContent = animal
+    ? `#${animal.id} · ${readableName(animal.species)}`
+    : 'Selecciona un punto del mapa o de la lista';
+  $('#selectedCoords').textContent = animal ? coordinates(animal) : 'X —, Z —';
+  $('#selectedMeta').textContent = animal
+    ? `${animal.weight.toFixed(1)} kg · puntuación ${animal.score.toFixed(1)} · id de memoria (no es el número oficial de manada)`
+    : '';
+  $('#copy').disabled = !animal;
+}
+
+function selectAnimal(animal, recenter = false) {
+  state.selectedId = animal.id;
+  if (recenter) {
+    const [imageX, imageY] = toImage(animal.x, animal.z);
+    const rect = canvas.getBoundingClientRect();
+    state.scale = Math.min(4, Math.max(state.scale, 1));
+    state.offsetX = rect.width / 2 - imageX * state.scale;
+    state.offsetY = rect.height / 2 - imageY * state.scale;
+  }
+  draw();
+}
+
+function zoomAt(factor, x, y) {
+  const next = Math.max(0.12, Math.min(8, state.scale * factor));
+  const ratio = next / state.scale;
+  state.offsetX = x - (x - state.offsetX) * ratio;
+  state.offsetY = y - (y - state.offsetY) * ratio;
+  state.scale = next;
+  draw();
+}
+
+async function copyCoordinates() {
+  const animal = state.animals.find(a => a.id === state.selectedId);
+  if (!animal) return;
+  const text = coordinates(animal);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const input = document.createElement('textarea');
+    input.value = text;
+    input.style.position = 'fixed';
+    input.style.opacity = '0';
+    document.body.appendChild(input);
+    input.select();
+    const copied = document.execCommand('copy');
+    input.remove();
+    if (!copied) {
+      status('No pude copiar al portapapeles; selecciona y copia las coordenadas manualmente.', 'error');
+      return;
+    }
+  }
+  const toast = $('#toast');
+  toast.textContent = `${text} copiado · abre el mapa del juego y pulsa F8`;
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), 2200);
+}
+
+function canvasPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+  return [event.clientX - rect.left, event.clientY - rect.top];
+}
+
+function selectAt(x, y) {
+  let closest = null;
+  let distance = 24;
+  for (const group of state.groups) {
+    const d = Math.hypot(group.x - x, group.y - y);
+    if (d > distance) continue;
+    distance = d;
+    closest = group;
+  }
+  if (!closest) return;
+  const world = toWorld(x, y);
+  const animal = closest.items.reduce((best, item) => {
+    const pos = toImage(item.x, item.z);
+    const d = Math.hypot(pos[0] * state.scale + state.offsetX - x, pos[1] * state.scale + state.offsetY - y);
+    return !best || d < best.distance ? { item, distance: d } : best;
+  }, null)?.item || closest.items[0];
+  if (animal) selectAnimal(animal);
+  $('#cursorCoords').textContent = `X ${world[0].toFixed(0)}, Z ${world[1].toFixed(0)}`;
+}
+
+async function poll() {
+  try {
+    const response = await fetch('/api/live', { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!data.ok) throw new Error(data.error || 'El lector no está listo');
+    state.animals = Array.isArray(data.animals)
+      ? data.animals.map((animal, index) => ({ ...animal, id: Number.isInteger(animal.id) ? animal.id : index }))
+      : [];
+    if (state.selectedId !== null && !state.animals.some(a => a.id === state.selectedId)) state.selectedId = null;
+    refreshSpeciesOptions();
+    status(`EN VIVO · ${state.animals.length.toLocaleString('es-CL')} animales · ${new Date(data.updated * 1000).toLocaleTimeString('es-CL')}`, 'online');
+    draw();
+  } catch (error) {
+    status(`Sin conexión · ${error.message || 'inicia live_animals.bat'}`, 'error');
+  } finally {
+    setTimeout(poll, FETCH_INTERVAL);
+  }
+}
+
+$('#species').addEventListener('change', () => {
+  $('#listCard').open = !!($('#species').value || $('#search').value.trim());
+  draw();
+});
+$('#search').addEventListener('input', () => {
+  $('#listCard').open = !!($('#species').value || $('#search').value.trim());
+  draw();
+});
+$('#copy').addEventListener('click', copyCoordinates);
+$('#animalList').addEventListener('click', event => {
+  const row = event.target.closest('[data-id]');
+  if (!row) return;
+  const animal = state.animals.find(a => a.id === Number(row.dataset.id));
+  if (animal) selectAnimal(animal, true);
+});
+$('#zoomIn').addEventListener('click', () => zoomAt(1.25, canvas.clientWidth / 2, canvas.clientHeight / 2));
+$('#zoomOut').addEventListener('click', () => zoomAt(0.8, canvas.clientWidth / 2, canvas.clientHeight / 2));
+$('#fit').addEventListener('click', () => fitMap());
+$('#focus').addEventListener('click', () => {
+  const animal = state.animals.find(a => a.id === state.selectedId);
+  if (animal) selectAnimal(animal, true);
+});
+canvas.addEventListener('wheel', event => {
+  event.preventDefault();
+  const [x, y] = canvasPoint(event);
+  zoomAt(event.deltaY < 0 ? 1.15 : 0.87, x, y);
+}, { passive: false });
+canvas.addEventListener('pointerdown', event => {
+  canvas.setPointerCapture(event.pointerId);
+  state.drag = { x: event.clientX, y: event.clientY, offsetX: state.offsetX, offsetY: state.offsetY };
+  state.pointerMoved = false;
+});
+canvas.addEventListener('pointermove', event => {
+  const [x, y] = canvasPoint(event);
+  const world = state.cal ? toWorld(x, y) : null;
+  $('#cursorCoords').textContent = world ? `X ${world[0].toFixed(0)}, Z ${world[1].toFixed(0)}` : 'X —, Z —';
+  if (!state.drag) return;
+  const dx = event.clientX - state.drag.x;
+  const dy = event.clientY - state.drag.y;
+  if (Math.hypot(dx, dy) > 3) state.pointerMoved = true;
+  state.offsetX = state.drag.offsetX + dx;
+  state.offsetY = state.drag.offsetY + dy;
+  canvas.classList.add('dragging');
+  draw(false);
+});
+canvas.addEventListener('pointerup', event => {
+  if (!state.pointerMoved) {
+    const [x, y] = canvasPoint(event);
+    selectAt(x, y);
+  }
+  state.drag = null;
+  canvas.classList.remove('dragging');
+});
+canvas.addEventListener('pointercancel', () => {
+  state.drag = null;
+  canvas.classList.remove('dragging');
+});
+window.addEventListener('resize', resizeCanvas);
+
+Promise.all([
+  fetch('/data/zones.json').then(response => {
+    if (!response.ok) throw new Error(`No pude cargar el mapa (${response.status})`);
+    return response.json();
+  }),
+  new Promise((resolve, reject) => {
+    image.onload = resolve;
+    image.onerror = () => reject(new Error('No pude cargar el relieve del mapa'));
+    image.src = '/assets/relief.jpg';
+  }),
+]).then(([zones]) => {
+  state.cal = zones.cal;
+  resizeCanvas();
+  poll();
+}).catch(error => status(error.message, 'error'));

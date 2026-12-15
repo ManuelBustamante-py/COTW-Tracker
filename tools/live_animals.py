@@ -240,6 +240,7 @@ class LiveReader:
                 address = self.table + index * STRIDE
                 record = self.record(address)
                 if record:
+                    record["id"] = index
                     animals.append(record)
             self.updated = int(time.time())
             self.cached_payload = {
@@ -262,7 +263,33 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path != "/api/live":
+        path = self.path.split("?", 1)[0]
+        static_files = {
+            "/": Path(__file__).with_name("live_panel.html"),
+            "/live_panel.js": Path(__file__).with_name("live_panel.js"),
+            "/data/zones.json": Path(__file__).resolve().parent.parent / "public" / "data" / "zones.json",
+            "/assets/relief.jpg": Path(__file__).resolve().parent.parent / "public" / "relief.jpg",
+        }
+        static_types = {
+            "/": "text/html; charset=utf-8",
+            "/live_panel.js": "text/javascript; charset=utf-8",
+            "/data/zones.json": "application/json; charset=utf-8",
+            "/assets/relief.jpg": "image/jpeg",
+        }
+        if path in static_files:
+            try:
+                body = static_files[path].read_bytes()
+            except OSError:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", static_types[path])
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path != "/api/live":
             self.send_error(404)
             return
         origin = self.headers.get("Origin")
@@ -334,10 +361,12 @@ def main():
         "http://127.0.0.1:5173",
         "http://localhost:4173",
         "http://127.0.0.1:4173",
+        f"http://localhost:{args.port}",
+        f"http://127.0.0.1:{args.port}",
         *args.origin,
     }
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    print(f"Lectura local activa en http://127.0.0.1:{args.port}/api/live")
+    print(f"Panel interactivo: http://127.0.0.1:{args.port}/")
     print("Mantén esta ventana abierta mientras juegas. Ctrl+C para salir.")
     try:
         server.serve_forever()
